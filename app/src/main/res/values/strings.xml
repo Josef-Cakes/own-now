@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OWN.</string>
+    <string name="phase_title">Launcher setup</string>
+    <string name="set_home">Set OWN. as Home</string>
+    <string name="home_settings">Choose another Home app</string>
+    <string name="phone">Phone</string>
+    <string name="alarms">System alarms</string>
+    <string name="installed_apps">Installed apps</string>
+    <string name="home_selected">OWN. is your Home app. Morning Protection is inactive in this test build.</string>
+    <string name="home_required">Morning Protection is inactive. OWN. needs to be your Home app.</string>
+    <string name="home_unavailable">Morning Protection is inactive. The Home role is unavailable.</string>
+    <string name="launcher_scope">Launcher-level protection applies to app launches from OWN. Notifications, Recents, external links, and other apps can bypass it. Expiry cannot close an app that is already open.</string>
+    <string name="home_request_unavailable">Open Android Settings and choose Default apps, then Home app.</string>
+    <string name="phone_unavailable">Android could not open a dialer. Use your system Phone app or the lock-screen emergency dialer.</string>
+    <string name="alarms_unavailable">Android could not open the alarm list. Open the Clock app directly.</string>
+    <string name="app_unavailable">Android could not open this app.</string>
+    <string name="no_apps">No launchable apps were found.</string>
+</resources>
