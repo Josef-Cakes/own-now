@@ -5,4 +5,9 @@
     <color name="green">#365E43</color>
     <color name="muted">#47564B</color>
     <color name="divider">#CDD5C8</color>
+    <color name="sage">#E5E9DB</color>
+    <color name="tile">#E8EBE1</color>
+    <color name="selected_tile">#DCE7D7</color>
+    <color name="selection_border">#739171</color>
+    <color name="danger">#9A392F</color>
 </resources>

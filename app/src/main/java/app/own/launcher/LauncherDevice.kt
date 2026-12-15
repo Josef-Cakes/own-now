@@ -29,9 +29,18 @@ class LauncherDevice(private val activity: Activity) {
     val canRequestHome get() = roles?.isRoleAvailable(RoleManager.ROLE_HOME) == true
     val isHome get() = canRequestHome && roles?.isRoleHeld(RoleManager.ROLE_HOME) == true
 
+    @Suppress("DEPRECATION")
     fun requestHome(): Boolean {
         val roleManager = roles ?: return false
-        return canRequestHome && open(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
+        if (!canRequestHome) return false
+        return try {
+            activity.startActivityForResult(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME), 1)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     fun homeSettings(): Boolean =

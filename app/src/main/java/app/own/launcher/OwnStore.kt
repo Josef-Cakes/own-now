@@ -50,7 +50,8 @@ class OwnStore(context: Context) : SQLiteOpenHelper(context, "own.db", null, 1) 
         )
     }
 
-    fun saveSettings(settings: OwnSettings) = inTransaction {
+    fun saveSettings(settings: OwnSettings, resetAccess: Boolean) = inTransaction {
+        if (resetAccess) delete("access", null, null)
         put("enabled", if (settings.schedule.enabled) "1" else "0")
         put("start", settings.schedule.startMinute.toString())
         put("end", settings.schedule.endMinute.toString())
@@ -89,8 +90,9 @@ class OwnStore(context: Context) : SQLiteOpenHelper(context, "own.db", null, 1) 
         delete("access", "period LIKE ?", arrayOf("session:%"))
     }
 
-    fun clearAccess() {
-        writableDatabase.delete("access", null, null)
+    fun clearGrantsForPreviousPeriods(period: String?) {
+        if (period == null) writableDatabase.delete("access", null, null)
+        else writableDatabase.delete("access", "period<>?", arrayOf(period))
     }
 
     fun access(app: String): AppAccess? =
@@ -103,6 +105,14 @@ class OwnStore(context: Context) : SQLiteOpenHelper(context, "own.db", null, 1) 
                 )
             } else null
         }
+
+    fun grants(period: String): Map<String, AppAccess> = readableDatabase.rawQuery(
+        "SELECT app,expiry FROM access WHERE period=? AND expiry IS NOT NULL", arrayOf(period)
+    ).use { cursor ->
+        buildMap {
+            while (cursor.moveToNext()) put(cursor.getString(0), AppAccess(period, grantUntil = cursor.getLong(1)))
+        }
+    }
 
     fun saveAccess(app: String, access: AppAccess) {
         writableDatabase.replaceOrThrow("access", null, ContentValues().apply {
@@ -121,6 +131,12 @@ class OwnStore(context: Context) : SQLiteOpenHelper(context, "own.db", null, 1) 
                 add(Thought(cursor.getLong(0), cursor.getString(1), Instant.ofEpochMilli(cursor.getLong(2))))
             }
         }
+    }
+
+    fun thought(id: Long): Thought? = readableDatabase.rawQuery(
+        "SELECT body,created FROM thoughts WHERE id=?", arrayOf(id.toString())
+    ).use {
+        if (it.moveToFirst()) Thought(id, it.getString(0), Instant.ofEpochMilli(it.getLong(1))) else null
     }
 
     fun saveThought(body: String, created: Instant) {
