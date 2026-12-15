@@ -20,6 +20,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.BaseAdapter
 import android.widget.Button
@@ -102,6 +103,9 @@ class MainActivity : Activity() {
         }
         setContentView(R.layout.activity_main)
         content = findViewById(R.id.content)
+        val logo = getDrawable(R.drawable.own_logo)
+        logo?.setBounds(0, 0, ui.dp(34), ui.dp(34))
+        findViewById<TextView>(R.id.brand).setCompoundDrawablesRelative(logo, null, null, null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             findViewById<View>(R.id.root).setOnApplyWindowInsetsListener { root, insets ->
                 val bars = insets.getInsets(
@@ -124,7 +128,7 @@ class MainActivity : Activity() {
             addAction(Intent.ACTION_DATE_CHANGED)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(clockReceiver, filter, RECEIVER_NOT_EXPORTED)
+            registerReceiver(clockReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("DEPRECATION")
             registerReceiver(clockReceiver, filter)
@@ -137,6 +141,13 @@ class MainActivity : Activity() {
         reloadStorage()
         reloadApps()
         if (!rendered || page in dynamicPages || page == Page.SETTINGS) render() else scheduleRefresh()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && resumed && storageReady && roleHeld != device.isHome &&
+            (page in dynamicPages || page == Page.SETTINGS)
+        ) render()
     }
 
     override fun onPause() {
@@ -918,6 +929,7 @@ class MainActivity : Activity() {
             gravity = Gravity.TOP or Gravity.START
             minHeight = ui.dp(170)
             setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
+            imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             filters = arrayOf(InputFilter.LengthFilter(20_000))

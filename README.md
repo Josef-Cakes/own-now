@@ -1,0 +1,80 @@
+# OWN. — Live intentionally.
+
+OWN. is a private Android Home launcher. Its morning screen keeps essential apps at hand and adds a pause before distracting apps open through OWN. Intentional sessions use their own essential-app selection. Quick Capture and Thoughts store notes on the phone.
+
+This source uses a single Kotlin Android module, native XML Views, vector artwork, and private SQLite. The production manifest declares no permissions.
+
+## Build and install privately
+
+Use Android Studio or the Android command-line tools on a machine with outbound access for the first build.
+
+- JDK 17 or 21
+- Android SDK Platform 36, Build-Tools 36.0.0, and current Platform-Tools
+- The included Gradle 8.13 wrapper, Android Gradle Plugin 8.13.2, and Kotlin 2.2.21
+- Android 10 (API 29) or newer on the handset
+
+If using the SDK command-line tools, set the SDK path after replacing it if your installation lives elsewhere.
+
+```bash
+export ANDROID_HOME="$HOME/Android/Sdk"
+export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+sdkmanager --licenses
+```
+
+From the project directory, run these checks and build the debug APK.
+
+```bash
+python3 tools/verify_source.py
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+```
+
+Connect your handset with USB debugging enabled and accept its debugging prompt.
+
+```bash
+adb devices -l
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n app.own.launcher/.MainActivity
+```
+
+If several devices are listed, put `-s YOUR_DEVICE_SERIAL` after `adb`. The debug APK is signed with the development machine's debug key. Keep that key to install updates over the existing debug build. Use Android Studio's **Generate Signed App Bundle or APK** with a private key for release-build measurements. Keep keys and signing passwords outside the project.
+
+If the transfer archive includes `OWN-history.bundle`, the extracted `OWN/` directory can be built directly. To retain Git history, clone the bundle into a different directory with `git clone OWN-history.bundle OWN-with-history`.
+
+## Behavior and limits
+
+- OWN evaluates the local schedule at 05:00–09:00 by default. Start is inclusive and end is exclusive. Schedule changes take effect on the next OWN interaction or at a boundary while visible. The system does not need to wake the phone for OWN. On a DST gap, a missing boundary moves to the clock transition. On a repeated hour, the window starts at the earlier occurrence and ends at the later occurrence.
+- Morning Protection and intentional sessions require OWN to be the default Home app. A session ends when Morning Protection starts, including if OWN next opens after that morning window. Transient sessions and access requests clear on reboot. Same-boot waits and grants survive ordinary process death where the device makes its boot count available.
+- Phone and system alarms are available directly. Notifications, Recents, links, and other apps can open apps outside OWN's gate. The five-minute grant applies to the requested app through OWN and ends at the earlier of its expiry or the end of protection. An already-open app can stay open.
+- The app list covers the current Android user. Device manufacturers can vary Home-role, dialer, music, camera, and alarm handlers. Confirm the suggested essentials on your phone, and choose your bank explicitly. The native Phone shortcut always routes to Android’s dialer. Use **Choose another Home app** in Settings to restore the previous launcher.
+- Thoughts and preferences are local to the app. They are excluded by cloud backup and transfer rules. Clearing OWN's data or uninstalling it normally removes them. Notes are dated when saved and displayed newest first by local day. Deletion is permanent within OWN. Drafts are retained on a failed save and through regular activity recreation. A thought can contain up to 20,000 characters.
+
+## Physical-device acceptance checklist
+
+Use a supported handset you can restore to its original Home app. Record the device model, Android version, previous launcher, navigation mode, and result for each item.
+
+| Area | Verify |
+| --- | --- |
+| Home role and recovery | Decline the Home-role prompt and confirm inactive protection. Accept it, use the Home gesture from another app, and test Back and Recents. Restore the previous launcher and reopen OWN. |
+| Schedule | Check the default and a short custom window. Verify start, end, repeat days, validation, pause, and cancellation. Test a boundary while visible, during sleep, after a time-zone change, and after a simulated DST transition. Restore automatic time afterward. |
+| Launch restrictions | Check an essential app, a restricted app, removal of an installed app, and a launch from Recents or a notification. Verify the 20-minute default and a shorter test delay if needed. Check urgency, expiry, and per-app isolation. An app already in the foreground should remain open after expiry. |
+| Lifecycle | Background OWN during a wait and reopen it. Test normal process death, force-stop and explicit relaunch, then reboot during an active wait or session. Check that settings and notes return and the reboot invalidates transient access. |
+| Intentional sessions | Review and change the selection, start and end a session, and start a session before a morning boundary. Reopen after that morning window and check that the earlier session has ended. |
+| Thoughts | Capture from Thoughts, a restriction screen, and a session. Verify grouping and ordering, blank text handling, preservation after an interrupted save, and cancel versus confirm on deletion. Restart and check the saved history. |
+| Normal phone use | Verify Phone opens the system dialer, the lock-screen emergency dialer remains reachable, an ordinary incoming call works, and a test system alarm rings. Check Wi-Fi, Bluetooth, and mobile data. Use the emergency entry point for inspection without placing an unarranged emergency call. |
+| Offline and privacy | Open OWN in airplane mode, verify schedule and notes work, and check the merged APK manifest for permissions. Use disposable notes and selections when validating cloud restore and supported device transfer on Android 10/11 and Android 12+. |
+| Accessibility | Compare the screens against the handoff. Check TalkBack names and order, selected and locked states, countdown readiness announcements, large font and display scale, short screens, keyboard or switch navigation, and both system navigation modes. |
+
+Inspect the built manifest with Android SDK Command-line Tools.
+
+```bash
+apkanalyzer manifest permissions app/build/outputs/apk/debug/app-debug.apk
+```
+
+## Performance measurements
+
+Use a privately signed release build on a named handset. Record the Android version, build commit, device conditions, and sample count. Measure APK bytes with `wc -c`, cold and warm launch with repeated `adb shell am start -W` samples, steady launcher PSS with `adb shell dumpsys meminfo app.own.launcher`, and idle behavior with battery and wakeup diagnostics during a controlled screen-off interval. Use force-stop between cold samples and leave the process resident between warm samples. Compare idle wakeups and battery behavior with the previous launcher under comparable conditions.
+
+Targets are a signed APK of 4 MB or less, cold-start p95 of 800 ms or less, warm-return p95 of 300 ms or less, steady foreground PSS of 60 MB or less, and zero OWN-scheduled idle wakeups, persistent services, or app-originated network traffic. The available verification results are in [PROGRESS.md](PROGRESS.md).
+
+[Android SDK Manager](https://developer.android.com/studio/intro/update#sdk-manager) · [Run on a hardware device](https://developer.android.com/studio/run/device)

@@ -1,38 +1,24 @@
-# OWN. phase one
+# OWN. development checkpoint
 
-## Source ready for build verification
+## Implemented in source
 
-- Created a single native Android module with Kotlin, XML Views, the supplied wordmark icon artwork and colors, and a checksum-pinned Gradle 8.13 wrapper. Android 10 is the minimum, and Android 16 is the build target.
-- Added the Home-role request, role status on return, access to Android's Home settings, a current-user app list, and handoffs to the system dialer and alarm list. The setup screen states the launcher limitations and reports protection as inactive during this phase.
-- Configured cloud backup and device-transfer exclusions for the private storage locations the MVP will use. The source manifest declares no permissions. Storage, schedule and protection rules, the approved morning dashboard, sessions, and Thoughts are later milestones.
+- Continued the existing native launcher. Added onboarding, Home-role authorization and recovery, the reference dashboard and sunrise, local schedule and settings, and essential-app selection.
+- Connected the installed-app launcher to schedule restrictions, the adjustable 20-minute default delay, per-app five-minute grants, and immediate urgent access. Added separate intentional-session selections and Morning Protection precedence.
+- Added offline SQLite settings and Thoughts, Quick Capture, newest-first history by local date, and deletion confirmation. Kept Phone and alarms on the system paths and retained the cloud and device-transfer exclusions.
+- Git history records the initial launcher, domain and storage work, and the MVP screens. Android verification is noted as pending in the commits.
 
-## Verified here
+## Verification
 
-- Verified the Gradle wrapper JAR against Gradle's published SHA-256 and started the wrapper. The distribution download failed with `SocketException: Operation not permitted` before Gradle ran.
-- Static checks passed for the XML and resource references, Home and launcher intent filters, backup exclusion rules, and the source manifest's lack of permissions.
-- Initialized a local Git repository. The first milestone remains uncommitted pending the Android build and device checks.
+| Check | Result |
+| --- | --- |
+| `python3 tools/verify_source.py` | 6 passed. Checked the source manifest and backup rules, XML references, Gradle wrapper integrity, and two SQLite queries using host SQLite. |
+| `sh -n gradlew` and `git diff --check` | Passed. |
+| `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` | Blocked before Gradle started. The wrapper download failed with `SocketException: Operation not permitted`. The Android SDK Platform and Build-Tools are unavailable here. The 11 Kotlin unit tests remain unrun. |
+| `adb devices -l` | Blocked. ADB could not start its listener and no USB device nodes are available to this session. |
+| APK, handset checks, screenshot comparison, platform backup behavior, performance | Unverified. No APK or measurements were produced. |
 
-## Blockers
+## Next verification
 
-- `/home/sefcurity/Projects` is read-only to this session. The checkout is staged in the chat workspace under `outputs/OWN`.
-- The Android SDK platform and build tools are absent. Dependency downloads are blocked, and ADB cannot start its server. No APK, device result, or performance measurement is available. Backup and transfer behavior remains unverified on devices.
+Extract or clone the transfer package on the Android development machine. Install Platform 36, Build-Tools 36.0.0, Platform-Tools, and JDK 17 or 21, then run the build commands and handset checklist in [README.md](README.md). Begin with role adoption and recovery before testing the schedule and app grants.
 
-## Next step on the Android development machine
-
-Open the project at `/home/sefcurity/Projects/OWN`. Use JDK 17 or 21 and install **Android SDK Platform 36**, **Android SDK Build-Tools 36.0.0**, and **Android SDK Platform-Tools** in Android Studio's SDK Manager. Connect a personal Android 10 or newer handset with USB debugging enabled, accept its debugging prompt, then run these commands from the project folder.
-
-```bash
-./gradlew :app:lintDebug :app:assembleDebug
-adb devices -l
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-Install after ADB lists one authorized physical device. With multiple devices, select the handset explicitly with `adb -s <serial> install -r ...`.
-
-1. Launch OWN from the existing Home app. Decline the role first and verify that protection reads inactive and the app list is still usable.
-2. Choose OWN as Home. Open another installed app from the list and use the Android Home gesture or button to return to OWN. Confirm Android Back and Recents still work.
-3. Open Phone and check access to the system dialer and the Android lock-screen emergency entry point separately. Use an ordinary call for call testing. Open System alarms, confirm that an existing test alarm is visible and rings, and verify the app leaves Wi-Fi, Bluetooth, and mobile data usable.
-4. Use **Choose another Home app** to restore the previous launcher. Reopen OWN from it and confirm that OWN reports the lost role and offers to set it again.
-5. Record the phone model, Android version, launcher, navigation mode, and results. Commit the milestone after it builds and these checks pass, then begin the approved morning flow.
-
-Official setup reference. [Install and manage Android SDK packages](https://developer.android.com/studio/intro/update#sdk-manager) and [run on a hardware device](https://developer.android.com/studio/run/device).
+The working copy is in `outputs/OWN`. The previously requested `/home/sefcurity/Projects` location remains outside this session's writable roots.
