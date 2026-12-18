@@ -65,7 +65,13 @@ class SourceContract(unittest.TestCase):
 
     def test_local_resources_are_well_formed_and_references_exist(self):
         xml_files = sorted(MAIN.rglob("*.xml"))
-        resources, references = set(), set()
+        resources = {
+            (file.parent.name.split("-")[0], file.stem.removesuffix(".9"))
+            for file in (MAIN / "res").glob("*/*")
+            if file.suffix in {".gif", ".jpg", ".jpeg", ".png", ".webp"}
+            and file.parent.name.split("-")[0] in {"drawable", "mipmap"}
+        }
+        references = set()
         for file in xml_files:
             root = ET.parse(file).getroot()
             source = file.read_text(encoding="utf-8")
