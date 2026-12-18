@@ -20,17 +20,25 @@ DOMAINS = {"root", "file", "database", "sharedpref", "external"}
 class SourceContract(unittest.TestCase):
     def test_launcher_manifest_and_scoped_visibility(self):
         manifest = ET.parse(MAIN / "AndroidManifest.xml").getroot()
-        self.assertFalse(any(item.tag.startswith("uses-permission") for item in manifest))
+        self.assertEqual({
+            "android.permission.RECORD_AUDIO",
+            "android.permission.SCHEDULE_EXACT_ALARM",
+        }, {item.get(ANDROID + "name") for item in manifest if item.tag.startswith("uses-permission")})
         app = manifest.find("application")
         self.assertIsNotNone(app)
-        self.assertFalse(any(app.findall(kind) for kind in ("receiver", "service", "provider")))
+        self.assertFalse(app.findall("provider"))
+        self.assertEqual([], app.findall("service"))
+        self.assertEqual({".RetiredAlarmUpgradeReceiver", ".SessionExpiryReceiver"},
+                         {item.get(ANDROID + "name") for item in app.findall("receiver")})
+        for kind in ("receiver", "service"):
+            self.assertTrue(all(item.get(ANDROID + "exported") == "false" for item in app.findall(kind)))
         activities = app.findall("activity")
-        self.assertEqual(1, len(activities))
-        self.assertEqual(".MainActivity", activities[0].get(ANDROID + "name"))
-        self.assertEqual("true", activities[0].get(ANDROID + "exported"))
+        launcher = next(item for item in activities if item.get(ANDROID + "name") == ".MainActivity")
+        self.assertEqual("true", launcher.get(ANDROID + "exported"))
+        self.assertTrue(all(item.get(ANDROID + "exported") == "false" for item in activities if item != launcher))
         filters = [
             {entry.get(ANDROID + "name") for entry in group}
-            for group in activities[0].findall("intent-filter")
+            for group in launcher.findall("intent-filter")
         ]
         self.assertIn({
             "android.intent.action.MAIN", "android.intent.category.HOME", "android.intent.category.DEFAULT",
@@ -39,7 +47,7 @@ class SourceContract(unittest.TestCase):
         self.assertEqual([], manifest.findall("./queries/package"))
         self.assertEqual({
             "android.intent.action.MAIN", "android.media.action.STILL_IMAGE_CAMERA",
-            "android.provider.Telephony.SMS_DELIVER",
+            "android.provider.Telephony.SMS_DELIVER", "android.speech.RecognitionService",
         }, {node.get(ANDROID + "name") for node in manifest.findall("./queries/intent/action")})
 
     def test_private_storage_exclusions_cover_cloud_and_transfer(self):

@@ -58,27 +58,26 @@ class OwnScreens(private val activity: Activity, private val ui: OwnViews) {
         morning: Boolean,
         status: String,
         shortcuts: List<Tile>,
-        sessionActive: Boolean,
-        canStart: Boolean,
         onThoughts: () -> Unit,
-        onReview: () -> Unit,
         onHome: () -> Unit
     ) {
-        ui.caption(body, date)
-        ui.gap(body, 10)
+        val banner = ui.panel(body)
+        ui.caption(banner, date)
+        ui.gap(banner, 6)
         val stacked = activity.resources.configuration.fontScale >= 1.4f
         val greeting = LinearLayout(activity).apply {
             orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        body.addView(greeting, LinearLayout.LayoutParams(-1, -2))
+        banner.addView(greeting, LinearLayout.LayoutParams(-1, -2))
         val heading = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         greeting.addView(heading, if (stacked) LinearLayout.LayoutParams(-1, -2)
             else LinearLayout.LayoutParams(0, -2, 1f))
-        ui.title(heading, text(if (morning) R.string.good_morning else R.string.your_time))
-        ui.caption(heading, text(R.string.fresh_start))
+        ui.text(heading, text(if (morning) R.string.good_morning else R.string.your_time),
+            25, bold = true, heading = true)
+        ui.caption(heading, text(R.string.tagline))
         val thoughts = ui.newButton(text(R.string.thoughts), ButtonStyle.LINK, onThoughts)
-        thoughts.background = ui.ripple(ui.color(R.color.sage), 14)
+        thoughts.background = ui.ripple(ui.color(R.color.background), 14)
         thoughts.textSize = 13f
         val icon = activity.getDrawable(R.drawable.ic_thought)
         icon?.setBounds(0, 0, ui.dp(19), ui.dp(19))
@@ -87,25 +86,21 @@ class OwnScreens(private val activity: Activity, private val ui: OwnViews) {
             if (stacked) topMargin = ui.dp(8) else marginStart = ui.dp(8)
         })
         ui.gap(body)
-        val hero = ui.panel(body)
-        ui.iconImage(hero, R.drawable.sunrise, 115)
-        ui.gap(hero, 12)
-        ui.text(hero, text(R.string.tagline), 20, bold = true, center = true)
-        ui.gap(body)
         val protection = ui.text(body, text(R.string.protection), 16, bold = true)
         ui.leadingIcon(protection, R.drawable.ic_shield)
         ui.caption(body, status)
         ui.gap(body)
-        ui.caption(body, text(R.string.essentials_label))
-        ui.gap(body, 8)
-        ui.tiles(body, shortcuts)
-        ui.flex(body)
-        if (canStart || sessionActive) {
-            val action = if (sessionActive) R.string.return_to_session else R.string.start_session
-            ui.button(body, text(action), ButtonStyle.SECONDARY, onReview)
-            ui.gap(body, 10)
+        val appsHeader = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
+        body.addView(appsHeader, LinearLayout.LayoutParams(-1, -2))
+        TextView(activity).apply {
+            text = this@OwnScreens.text(R.string.essentials_label)
+            textSize = 13f
+            setTextColor(ui.color(R.color.muted))
+            appsHeader.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
         }
-        ui.button(body, text(R.string.go_home), action = onHome)
+        appsHeader.addView(ui.newButton(text(R.string.all_apps), ButtonStyle.LINK, onHome),
+            LinearLayout.LayoutParams(-2, -2))
+        ui.tiles(body, shortcuts)
     }
 
     fun setting(
@@ -123,13 +118,6 @@ class OwnScreens(private val activity: Activity, private val ui: OwnViews) {
         ui.gap(body, 8)
     }
 
-    fun alarm(body: LinearLayout, onAlarm: () -> Unit) {
-        ui.title(body, text(R.string.alarm))
-        ui.caption(body, text(R.string.alarms_desc))
-        ui.gap(body)
-        ui.button(body, text(R.string.open_alarms), action = onAlarm)
-    }
-
     fun privacy(body: LinearLayout) {
         ui.title(body, text(R.string.privacy_title))
         ui.gap(body)
@@ -140,30 +128,17 @@ class OwnScreens(private val activity: Activity, private val ui: OwnViews) {
         ui.text(body, text(R.string.launcher_scope))
     }
 
-    fun session(
-        body: LinearLayout, shortcuts: List<Tile>, onHome: () -> Unit, onEnd: () -> Unit
-    ) {
-        ui.title(body, text(R.string.your_time))
-        ui.gap(body)
-        val panel = ui.panel(body)
-        ui.leadingIcon(ui.text(panel, text(R.string.focus_active), bold = true), R.drawable.ic_shield)
-        ui.gap(body)
-        ui.tiles(body, shortcuts)
-        ui.flex(body)
-        ui.button(body, text(R.string.go_home), ButtonStyle.SECONDARY, onHome)
-        ui.gap(body, 10)
-        ui.button(body, text(R.string.end_session), action = onEnd)
-    }
-
     fun restricted(
-        body: LinearLayout, app: String, rule: String,
-        onReturn: () -> Unit, onCapture: () -> Unit, onAccess: () -> Unit
+        body: LinearLayout, app: String, rule: String?,
+        onReturn: () -> Unit, onAccess: () -> Unit
     ) {
         ui.flex(body)
         ui.iconImage(body, R.drawable.ic_sun, 36)
         ui.gap(body, 8)
-        ui.text(body, rule.uppercase(activity.resources.configuration.locales[0]), 12, center = true)
-        ui.gap(body, 8)
+        if (rule != null) {
+            ui.text(body, rule.uppercase(activity.resources.configuration.locales[0]), 12, center = true)
+            ui.gap(body, 8)
+        }
         ui.text(body, text(R.string.blocked_title), 32, bold = true, center = true, heading = true)
         ui.text(body, text(R.string.blocked_copy), center = true, colorRes = R.color.muted)
         ui.gap(body)
@@ -171,8 +146,6 @@ class OwnScreens(private val activity: Activity, private val ui: OwnViews) {
         ui.text(panel, activity.getString(R.string.blocked_label, app), center = true)
         ui.gap(body)
         ui.button(body, text(R.string.return_moment), action = onReturn)
-        ui.gap(body, 10)
-        ui.button(body, text(R.string.capture), ButtonStyle.SECONDARY, onCapture)
         ui.gap(body, 10)
         ui.button(body, text(R.string.need_access), ButtonStyle.SECONDARY, onAccess)
         ui.flex(body)

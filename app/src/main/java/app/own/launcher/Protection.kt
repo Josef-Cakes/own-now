@@ -69,7 +69,7 @@ data class MorningWindow(val start: Instant, val end: Instant) : Protection {
     override val key = "morning:${start.toEpochMilli()}:${end.toEpochMilli()}"
 }
 
-data class Session(val started: Instant, val elapsedStart: Long) : Protection {
+data class Session(val started: Instant, val elapsedStart: Long, val expiresAt: Instant? = null) : Protection {
     override val key = "session:$elapsedStart"
 }
 
@@ -83,6 +83,7 @@ fun protectionAt(
     if (!hasHomeRole) return null
     schedule.current(now, zone)?.let { return it }
     if (session == null) return null
+    if (session.expiresAt?.let { now >= it } == true) return null
     val nextMorning = schedule.nextStart(session.started, zone)
     return session.takeUnless { nextMorning != null && nextMorning <= now }
 }

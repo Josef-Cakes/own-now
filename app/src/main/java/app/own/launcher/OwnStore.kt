@@ -14,6 +14,14 @@ data class OwnSettings(
     val sessionApps: Set<String>? = null
 )
 
+/** Null means never configured; an empty set is a deliberate selection. */
+fun initializeMissingAppSelections(
+    settings: OwnSettings, morningDefaults: Set<String>, sessionDefaults: Set<String>
+): OwnSettings = settings.copy(
+    morningApps = settings.morningApps ?: morningDefaults.toSet(),
+    sessionApps = settings.sessionApps ?: sessionDefaults.toSet()
+)
+
 data class Thought(val id: Long, val body: String, val created: Instant)
 
 class OwnStore(context: Context) : SQLiteOpenHelper(context, "own.db", null, 1) {
@@ -62,6 +70,22 @@ class OwnStore(context: Context) : SQLiteOpenHelper(context, "own.db", null, 1) 
         put("sessionApps", settings.sessionApps?.joinToString(","))
     }
 
+    /** Initialize only missing lists, preserving even intentionally empty saved lists. */
+    fun initializeAppSelections(morningDefaults: Set<String>, sessionDefaults: Set<String>): OwnSettings {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val previous = settings()
+            val initialized = initializeMissingAppSelections(previous, morningDefaults, sessionDefaults)
+            if (previous.morningApps == null) db.put("morningApps", initialized.morningApps!!.joinToString(","))
+            if (previous.sessionApps == null) db.put("sessionApps", initialized.sessionApps!!.joinToString(","))
+            db.setTransactionSuccessful()
+            return initialized
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun ensureBoot(token: String) {
         if (readValue("boot") == token) return
         inTransaction {
@@ -75,13 +99,15 @@ class OwnStore(context: Context) : SQLiteOpenHelper(context, "own.db", null, 1) 
         val values = readValues()
         val wall = values["sessionWall"]?.toLongOrNull() ?: return null
         val elapsed = values["sessionElapsed"]?.toLongOrNull() ?: return null
-        return Session(Instant.ofEpochMilli(wall), elapsed)
+        return Session(Instant.ofEpochMilli(wall), elapsed,
+            values["sessionExpiry"]?.toLongOrNull()?.let(Instant::ofEpochMilli))
     }
 
     fun startSession(session: Session, apps: Set<String>) = inTransaction {
         put("sessionApps", apps.joinToString(","))
         put("sessionWall", session.started.toEpochMilli().toString())
         put("sessionElapsed", session.elapsedStart.toString())
+        put("sessionExpiry", session.expiresAt?.toEpochMilli()?.toString())
         delete("access", null, null)
     }
 
@@ -166,7 +192,7 @@ class OwnStore(context: Context) : SQLiteOpenHelper(context, "own.db", null, 1) 
         value?.split(',')?.filter(String::isNotEmpty)?.toSet()
 
     private fun SQLiteDatabase.clearSession() {
-        delete("settings", "name IN ('sessionWall','sessionElapsed')", null)
+        delete("settings", "name IN ('sessionWall','sessionElapsed','sessionExpiry')", null)
     }
 
     private fun SQLiteDatabase.put(name: String, value: String?) {

@@ -15,10 +15,7 @@
     <string name="set_home">Set OWN. as Home</string>
     <string name="home_settings">Choose another Home app</string>
     <string name="phone">Phone</string>
-    <string name="alarms">System alarms</string>
     <string name="alarm">Alarm</string>
-    <string name="open_alarms">Open system alarms</string>
-    <string name="alarms_desc">Set and manage alarms in your phone’s Clock app. OWN. leaves system alarms available.</string>
     <string name="phone_unavailable">Android could not open Phone. Use the system Phone app or the lock-screen emergency dialer.</string>
     <string name="alarms_unavailable">Android could not open the alarm list. Open the Clock app directly.</string>
     <string name="home_unavailable">Home settings could not be opened. Choose your Home app in Android Settings.</string>
@@ -70,6 +67,8 @@
     <string name="review_copy">Your usual apps are already selected. Adjust only if needed.</string>
     <string name="focus_active">Intentional session active</string>
     <string name="end_session">End session</string>
+    <string name="end_session_confirm_title">End session?</string>
+    <string name="end_session_confirm_message">Your session will end and you’ll return to your Home screen.</string>
     <string name="session_morning">Morning Protection is active. Try again after it ends.</string>
     <string name="blocked_title">Own your moment.</string>
     <string name="blocked_copy">Give yourself a moment before giving your attention away.</string>
@@ -84,6 +83,7 @@
     <string name="locked">Restricted</string>
     <string name="app_unavailable">Android could not open this app. It may have been removed or disabled.</string>
     <string name="notes_title">My thoughts.</string>
+    <string name="saved_thoughts">Saved thoughts</string>
     <string name="notes_copy">A little space for your mind.</string>
     <string name="capture">Capture a thought</string>
     <string name="capture_short">Capture</string>
@@ -105,4 +105,15 @@
     <string name="delete_failed">Could not delete the thought. Try again.</string>
     <string name="read_thoughts_failed">Could not open your thoughts. Try again.</string>
     <string name="return_to_session">Return to session</string>
+    <string name="session_duration_prompt">Choose how long this session lasts.</string>
+    <string name="session_no_timer">No timer</string>
+    <string name="session_set_timer">Set a timer</string>
+    <string name="session_minutes_hint">Duration in minutes</string>
+    <string name="session_duration_invalid">Enter a duration from 1 to 10080 minutes.</string>
+    <string name="session_choose_apps">Choose apps</string>
+    <string name="session_timer_access_title">Allow timed sessions</string>
+    <string name="session_timer_access_message">To end the session on time while another app is open, allow OWN to schedule alarms and reminders in Android settings. Return here and tap Start session again. You can also go back and choose No timer.</string>
+    <string name="session_timer_access_open">Open settings</string>
+    <string name="session_timer_access_unavailable">Could not open alarm access settings. Choose No timer or open Android settings.</string>
+    <string name="session_timer_schedule_failed">Could not schedule the timer. Check alarm access and try again.</string>
 </resources>

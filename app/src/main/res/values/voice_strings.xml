@@ -1,0 +1,15 @@
+<resources>
+    <string name="voice_start">Speak</string>
+    <string name="voice_start_description">Start voice input</string>
+    <string name="voice_cancel">Cancel</string>
+    <string name="voice_preparing">Preparing voice input. Tap the button to cancel.</string>
+    <string name="voice_listening">Listening on this device. Tap the button to cancel.</string>
+    <string name="voice_processing">Processing speech on this device…</string>
+    <string name="voice_cancelled">Voice input cancelled.</string>
+    <string name="voice_inserted">Voice input added. Review and save your thought.</string>
+    <string name="voice_unavailable">On-device voice input is unavailable here. You can still type.</string>
+    <string name="voice_permission_denied">Microphone access is off. Allow it in Android settings to use voice input, or continue typing.</string>
+    <string name="voice_language_unavailable">On-device voice input is unavailable for this language. You can still type.</string>
+    <string name="voice_no_speech">No speech was recognized. Try again or type.</string>
+    <string name="voice_error">Voice input could not start or finish. Try again or type.</string>
+</resources>
