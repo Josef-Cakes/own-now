@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notification_setup_title">Notifications</string>
+    <string name="notification_settings_summary">Phone Do Not Disturb setup</string>
+    <string name="notification_manual_notice">Set up Do Not Disturb on your phone if you want fewer interruptions. OWN does not filter or read notifications and cannot change your phone’s app exceptions.</string>
+    <string name="notification_filter_all">Phone interruption filter: all interruptions allowed</string>
+    <string name="notification_filter_priority">Phone interruption filter: priority</string>
+    <string name="notification_filter_alarms">Phone interruption filter: alarms only</string>
+    <string name="notification_filter_none">Phone interruption filter: no interruptions</string>
+    <string name="notification_filter_unknown">Phone interruption filter: unavailable</string>
+    <string name="notification_status_limit">This is the phone’s current filter. OWN cannot check which apps, calls, alarms or visual notifications are allowed.</string>
+    <string name="notification_instructions">If your phone supports app exceptions, select the apps below for the mode you use. Allow calls and phone Clock alarms. Review your phone’s options for pop-ups and the notification panel. Android manages critical safety alerts.</string>
+    <string name="notification_morning_apps">Morning Protection apps</string>
+    <string name="notification_session_apps">Intentional Session apps</string>
+    <string name="notification_no_apps">No selected installed apps to show. Phone calls are configured separately.</string>
+    <string name="notification_snapshot_notice">These are OWN’s installed app selections when you opened this screen; phone exceptions may differ. Reopen this screen if your selection changes. Turn Do Not Disturb on and off in phone settings: it will not stop automatically when OWN protection ends or you change Home apps.</string>
+    <string name="notification_open_settings">Open phone settings</string>
+    <string name="notification_close">Back</string>
+    <string name="notification_settings_unavailable">Could not open settings. Open your phone’s Do Not Disturb settings manually.</string>
+</resources>

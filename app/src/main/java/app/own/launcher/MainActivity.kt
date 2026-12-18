@@ -1,6 +1,8 @@
 package app.own.launcher
 
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.TimePickerDialog
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -13,8 +15,10 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
+import android.text.TextWatcher
 import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.View
@@ -29,6 +33,9 @@ import android.widget.FrameLayout
 import android.widget.GridView
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -42,15 +49,19 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle
 import java.util.Locale
+import java.util.Calendar
 import java.util.UUID
 
 private enum class Page {
     WELCOME, ONBOARD_PRIVACY, PERMISSION, DASHBOARD, SETTINGS, SCHEDULE, ESSENTIALS,
-    DELAY, ALARM, PRIVACY, LAUNCHER, RESTRICTED, WAIT, REVIEW, SESSION, THOUGHTS, CAPTURE, DELETE
+    DELAY, ALARM, PRIVACY, LAUNCHER, RESTRICTED, WAIT, SESSION_SETUP, REVIEW, SESSION, THOUGHTS, CAPTURE, DELETE
 }
 
 class MainActivity : Activity() {
     private val device by lazy { LauncherDevice(this) }
+    private val dictation by lazy {
+        ThoughtDictation(this) { field -> page == Page.THOUGHTS && captureField === field }
+    }
     private val store by lazy { OwnStore(this) }
     private val ui by lazy { OwnViews(this) }
     private val screens by lazy { OwnScreens(this, ui) }
@@ -73,12 +84,17 @@ class MainActivity : Activity() {
     private var requestedApp: String? = null
     private var deleteId: Long? = null
     private var draft = ""
+    private var draftSelectionStart = -1
+    private var draftSelectionEnd = -1
     private var captureField: EditText? = null
+    private var focusThoughtOnRender = false
     private var scheduleStart = 300
     private var scheduleEnd = 540
     private var scheduleDays = ALL_DAYS
     private var selection: MutableSet<String>? = null
     private var delayDraft: Int? = null
+    private var timedSession = false
+    private var durationDraft = ""
     private var beforeOnboarding = false
 
     private var settings = OwnSettings()
@@ -95,6 +111,9 @@ class MainActivity : Activity() {
     private var backRegistered = false
     private var waitPaint: ((Long, Boolean) -> Unit)? = null
     private var lastModeKey: String? = null
+    private var offeredRetiredAlarm = false
+    private var endSessionDialog: AlertDialog? = null
+    private var confirmingSessionKey: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -112,12 +131,17 @@ class MainActivity : Activity() {
                     WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or
                         WindowInsets.Type.ime()
                 )
-                root.setPadding(ui.dp(20) + bars.left, bars.top, ui.dp(20) + bars.right, bars.bottom)
+                val gestureBottom = insets.getInsets(WindowInsets.Type.systemGestures()).bottom
+                root.setPadding(ui.dp(20) + bars.left, bars.top, ui.dp(20) + bars.right,
+                    maxOf(bars.bottom, gestureBottom))
                 insets
             }
         }
         reloadStorage()
         restorePage(savedInstanceState)
+        if (savedInstanceState == null && intent.action == Intent.ACTION_MAIN &&
+            intent.hasCategory(Intent.CATEGORY_HOME) && settings.onboarded) page = momentPage()
+        dictation.restoreState(savedInstanceState)
     }
 
     override fun onStart() {
@@ -140,17 +164,46 @@ class MainActivity : Activity() {
         resumed = true
         reloadStorage()
         reloadApps()
+        initializeMissingSelections()
         if (!rendered || page in dynamicPages || page == Page.SETTINGS) render() else scheduleRefresh()
+        dictation.resumePending()
+        showRetiredAlarmNotice()
+    }
+
+    private fun showRetiredAlarmNotice() {
+        if (offeredRetiredAlarm) return
+        val notice = RetiredAlarmMigration.pendingNotice(this) ?: return
+        offeredRetiredAlarm = true
+        val oldTime = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, notice.hour)
+            set(Calendar.MINUTE, notice.minute)
+        }.time
+        val formatted = DateFormat.getTimeFormat(this).format(oldTime)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.retired_alarm_title)
+            .setMessage(getString(R.string.retired_alarm_message, formatted))
+            .setPositiveButton(R.string.retired_alarm_open) { _, _ ->
+                if (device.openAlarms()) RetiredAlarmMigration.acknowledge(this)
+                else {
+                    offeredRetiredAlarm = false
+                    notify(R.string.alarms_unavailable)
+                }
+            }
+            .setNegativeButton(R.string.retired_alarm_later) { _, _ -> offeredRetiredAlarm = false }
+            .setCancelable(false)
+            .show()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && resumed) dictation.resumePending()
         if (hasFocus && resumed && storageReady && roleHeld != device.isHome &&
             (page in dynamicPages || page == Page.SETTINGS)
         ) render()
     }
 
     override fun onPause() {
+        dictation.onPause()
         resumed = false
         handler.removeCallbacks(timer)
         super.onPause()
@@ -162,6 +215,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        endSessionDialog?.dismiss()
+        dictation.detach()
         store.close()
         super.onDestroy()
     }
@@ -178,6 +233,8 @@ class MainActivity : Activity() {
         outState.putString("page", page.name)
         outState.putString("origin", captureOrigin.name)
         outState.putString("draft", captureField?.text?.toString() ?: draft)
+        outState.putInt("draftSelectionStart", captureField?.selectionStart ?: draftSelectionStart)
+        outState.putInt("draftSelectionEnd", captureField?.selectionEnd ?: draftSelectionEnd)
         outState.putString("app", requestedApp)
         outState.putLong("delete", deleteId ?: -1)
         selection?.let { outState.putStringArrayList("selection", ArrayList(it)) }
@@ -185,12 +242,18 @@ class MainActivity : Activity() {
         outState.putInt("scheduleEnd", scheduleEnd)
         outState.putInt("scheduleDays", scheduleDays)
         outState.putInt("delay", delayDraft ?: -1)
+        outState.putBoolean("timedSession", timedSession)
+        outState.putString("durationDraft", durationDraft)
         outState.putBoolean("onboard", beforeOnboarding)
+        dictation.saveState(outState)
         super.onSaveInstanceState(outState)
     }
 
+    // API 33+ uses the OnBackInvokedDispatcher registered for pages with a back target.
+    @SuppressLint("GestureBackNavigation")
     @Deprecated("Used with the Android Back button on API 29–32")
     override fun onBackPressed() {
+        if (page == Page.SESSION) return
         if (backTarget() == null) super.onBackPressed() else goBack()
     }
 
@@ -199,10 +262,14 @@ class MainActivity : Activity() {
             ?: if (settings.onboarded) Page.DASHBOARD else Page.WELCOME
         captureOrigin = state?.getString("origin")?.let(Page::valueOf) ?: Page.THOUGHTS
         draft = state?.getString("draft").orEmpty()
+        draftSelectionStart = state?.getInt("draftSelectionStart", -1) ?: -1
+        draftSelectionEnd = state?.getInt("draftSelectionEnd", -1) ?: -1
         requestedApp = state?.getString("app")
         deleteId = state?.getLong("delete", -1)?.takeIf { it >= 0 }
         selection = state?.getStringArrayList("selection")?.toMutableSet()
         delayDraft = state?.getInt("delay", -1)?.takeIf { it >= 0 }
+        timedSession = state?.getBoolean("timedSession") ?: false
+        durationDraft = state?.getString("durationDraft").orEmpty()
         beforeOnboarding = state?.getBoolean("onboard") ?: false
         if (page == Page.SCHEDULE && state != null) {
             scheduleStart = state.getInt("scheduleStart")
@@ -223,6 +290,21 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun reloadApps() {
+        apps = device.launchableApps()
+    }
+
+    private fun initializeMissingSelections() {
+        if (!storageReady || !settings.onboarded ||
+            (settings.morningApps != null && settings.sessionApps != null)) return
+        try {
+            settings = store.initializeAppSelections(device.defaultApps(apps, false), device.defaultApps(apps, true))
+        } catch (_: SQLiteException) {
+            storageReady = false
+            notify(R.string.write_failed)
+        }
+    }
+
     private fun mode(now: Instant = Instant.now()): Protection? {
         val hasRole = device.isHome
         if (!storageReady) return null
@@ -231,6 +313,7 @@ class MainActivity : Activity() {
             if (session != null && active !is Session) {
                 session = null
                 store.endSession()
+                SessionTimer.cancel(this)
             }
             val previous = evaluatedModeKey
             if ((!hasRole && roleHeld != false) || (previous != null && previous != active?.key)) {
@@ -249,8 +332,11 @@ class MainActivity : Activity() {
     private fun momentPage() = if (mode() is Session) Page.SESSION else Page.DASHBOARD
 
     private fun go(next: Page) {
+        dictation.detach()
         captureField?.let {
             draft = it.text.toString()
+            draftSelectionStart = it.selectionStart
+            draftSelectionEnd = it.selectionEnd
             getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(it.windowToken, 0)
         }
         captureField = null
@@ -271,7 +357,8 @@ class MainActivity : Activity() {
         Page.WAIT -> Page.RESTRICTED
         Page.CAPTURE -> captureOrigin
         Page.DELETE -> Page.THOUGHTS
-        Page.SESSION -> Page.DASHBOARD
+        Page.SESSION -> null
+        Page.REVIEW -> Page.SESSION_SETUP
         else -> momentPage()
     }
 
@@ -279,8 +366,12 @@ class MainActivity : Activity() {
         rendered = true
         waitPaint = null
         val current = mode()
-        if (page == Page.SESSION && current !is Session) page = Page.DASHBOARD
-        if (page == Page.REVIEW && current is MorningWindow) page = Page.DASHBOARD
+        if (endSessionDialog != null && current?.key != confirmingSessionKey) {
+            endSessionDialog?.dismiss()
+        }
+        if (current !is Session && (page == Page.SESSION ||
+            (lastModeKey?.startsWith("session:") == true && page == Page.LAUNCHER))) page = Page.DASHBOARD
+        if (page in setOf(Page.SESSION_SETUP, Page.REVIEW) && current is MorningWindow) page = Page.DASHBOARD
         if (page in setOf(Page.WAIT, Page.RESTRICTED) && current == null) page = Page.LAUNCHER
         if (page == Page.WAIT && current != null &&
             requestedApp?.let { accessOf(it)?.waitingUntil(current) } == null
@@ -289,21 +380,30 @@ class MainActivity : Activity() {
 
         val back = findViewById<Button>(R.id.back)
         val gear = findViewById<ImageButton>(R.id.settings)
-        val hasBack = page !in setOf(Page.WELCOME, Page.DASHBOARD)
-        back.visibility = if (hasBack) View.VISIBLE else View.GONE
+        val hasBack = page !in setOf(Page.WELCOME, Page.DASHBOARD, Page.SESSION)
+        back.visibility = if (hasBack && page != Page.RESTRICTED) View.VISIBLE else View.GONE
         back.background = ui.ripple(android.graphics.Color.TRANSPARENT, 14)
         back.setOnClickListener { goBack() }
         gear.visibility = if (page == Page.DASHBOARD || page == Page.SESSION) View.VISIBLE else View.GONE
-        gear.setOnClickListener { go(Page.SETTINGS) }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backRegistered != hasBack) {
-            if (hasBack) {
+        val brand = findViewById<TextView>(R.id.brand)
+        val brandIcon = if (page == Page.SESSION) null else getDrawable(R.drawable.own_logo)?.apply {
+            setBounds(0, 0, ui.dp(34), ui.dp(34))
+        }
+        brand.setCompoundDrawablesRelative(brandIcon, null, null, null)
+        brand.textSize = if (page == Page.SESSION) 18f else 24f
+        gear.setOnClickListener {
+            if (page == Page.SESSION) sessionMenu(gear) else go(Page.SETTINGS)
+        }
+        val interceptBack = hasBack || page == Page.SESSION
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backRegistered != interceptBack) {
+            if (interceptBack) {
                 onBackInvokedDispatcher.registerOnBackInvokedCallback(
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback
                 )
             } else {
                 onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCallback)
             }
-            backRegistered = hasBack
+            backRegistered = interceptBack
         }
 
         content.removeAllViews()
@@ -317,7 +417,30 @@ class MainActivity : Activity() {
             body.requestFocus()
             renderPage(body, current)
         }
+        renderDashboardAction(current)
         scheduleRefresh()
+    }
+
+    private fun renderDashboardAction(current: Protection?) {
+        val area = findViewById<LinearLayout>(R.id.dashboard_action)
+        area.removeAllViews()
+        val canStart = current == null && device.isHome && storageReady
+        val show = page == Page.DASHBOARD && (canStart || current is Session)
+        area.visibility = if (show) View.VISIBLE else View.GONE
+        if (!show) return
+        val action = if (current is Session) R.string.return_to_session else R.string.start_session
+        ui.button(area, getString(action), ButtonStyle.SECONDARY) {
+            when (mode()) {
+                is Session -> go(Page.SESSION)
+                null -> if (device.isHome && storageReady) {
+                    selection = savedApps(true).toMutableSet()
+                    timedSession = false
+                    durationDraft = ""
+                    go(Page.SESSION_SETUP)
+                } else render()
+                else -> render()
+            }
+        }
     }
 
     private fun refreshVisible() {
@@ -352,7 +475,8 @@ class MainActivity : Activity() {
         } else Long.MAX_VALUE
         val grantDelay = if (page == Page.LAUNCHER && current != null) nextGrantExpiry(current, elapsed)
             else Long.MAX_VALUE
-        val next = minOf(boundaryDelay, waitDelay, grantDelay)
+        val sessionDelay = (current as? Session)?.expiresAt?.toEpochMilli()?.minus(now.toEpochMilli()) ?: Long.MAX_VALUE
+        val next = minOf(boundaryDelay, waitDelay, grantDelay, sessionDelay)
         if (next != Long.MAX_VALUE) handler.postDelayed(timer, next.coerceAtLeast(1L))
     }
 
@@ -383,11 +507,12 @@ class MainActivity : Activity() {
             Page.SETTINGS -> renderSettings(body)
             Page.SCHEDULE -> renderSchedule(body)
             Page.DELAY -> renderDelay(body)
-            Page.ALARM -> screens.alarm(body) {
+            Page.ALARM -> ui.button(body, getString(R.string.alarm), ButtonStyle.SECONDARY) {
                 if (!device.openAlarms()) notify(R.string.alarms_unavailable)
             }
             Page.PRIVACY -> screens.privacy(body)
             Page.SESSION -> sessionScreen(body)
+            Page.SESSION_SETUP -> sessionSetup(body)
             Page.RESTRICTED -> restricted(body, active)
             Page.WAIT -> waitScreen(body, active)
             Page.THOUGHTS -> thoughts(body)
@@ -398,24 +523,21 @@ class MainActivity : Activity() {
     }
 
     private fun finishOnboarding() {
-        if (!settings.onboarded) saveSettings(settings.copy(onboarded = true))
+        if (!settings.onboarded) {
+            val next = initializeMissingAppSelections(
+                settings, device.defaultApps(apps, false), device.defaultApps(apps, true)
+            ).copy(onboarded = true)
+            if (!saveSettings(next)) return
+        }
         go(momentPage())
     }
 
     private fun dashboard(body: LinearLayout, active: Protection?) {
         val now = Instant.now().atZone(zone)
-        val canStart = active == null && device.isHome && storageReady
         val date = now.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", locale)).uppercase(locale)
         screens.dashboard(
-            body, date, now.hour < 12, status(active), visibleShortcuts(false), active is Session, canStart,
-            onThoughts = { go(Page.THOUGHTS) },
-            onReview = {
-                if (mode() is Session) go(Page.SESSION)
-                else {
-                    selection = savedApps(true).toMutableSet()
-                    go(Page.REVIEW)
-                }
-            },
+            body, date, now.hour < 12, status(active), visibleShortcuts(false),
+            onThoughts = { openThoughts() },
             onHome = { go(Page.LAUNCHER) }
         )
     }
@@ -520,8 +642,8 @@ class MainActivity : Activity() {
             return
         }
         screens.restricted(
-            body, app.label, getString(if (active is Session) R.string.focus_active else R.string.protection),
-            onReturn = { go(momentPage()) }, onCapture = { openCapture(Page.RESTRICTED) },
+            body, app.label, if (active is Session) null else getString(R.string.protection),
+            onReturn = { go(momentPage()) },
             onAccess = { requestAccess(app.key) }
         )
     }
@@ -653,13 +775,7 @@ class MainActivity : Activity() {
                 adapter.notifyDataSetChanged()
             }
         }
-        if (launcher) {
-            val footer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            layout.addView(footer)
-            ui.button(footer, getString(R.string.alarms), ButtonStyle.LINK) {
-                if (!device.openAlarms()) notify(R.string.alarms_unavailable)
-            }
-        } else {
+        if (!launcher) {
             val footer = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(0, 0, 0, ui.dp(12))
@@ -704,8 +820,26 @@ class MainActivity : Activity() {
             scheduleDays = settings.schedule.days
             go(Page.SCHEDULE)
         }
-        screens.setting(body, R.drawable.ic_clock, R.string.alarm, getString(R.string.alarms)) {
-            go(Page.ALARM)
+        ui.button(body, getString(R.string.alarm), ButtonStyle.SECONDARY) {
+            if (!device.openAlarms()) notify(R.string.alarms_unavailable)
+        }
+        ui.gap(body, 8)
+        screens.setting(body, R.drawable.ic_shield, R.string.notification_setup_title,
+            getString(R.string.notification_settings_summary)) {
+            fun labels(focus: Boolean): ArrayList<String> {
+                val selected = savedApps(focus)
+                return ArrayList(apps.filter { it.key in selected }.map { "${it.label} (${it.key})" })
+            }
+            val modeName = when (mode()) {
+                is MorningWindow -> NotificationSetupActivity.MODE_MORNING
+                is Session -> NotificationSetupActivity.MODE_SESSION
+                else -> null
+            }
+            startActivity(Intent(this, NotificationSetupActivity::class.java).apply {
+                putExtra(NotificationSetupActivity.EXTRA_MODE, modeName)
+                putStringArrayListExtra(NotificationSetupActivity.EXTRA_MORNING_APPS, labels(false))
+                putStringArrayListExtra(NotificationSetupActivity.EXTRA_SESSION_APPS, labels(true))
+            })
         }
         val morningApps = savedApps(false)
         screens.setting(body, R.drawable.ic_grid, R.string.essential_apps,
@@ -854,9 +988,31 @@ class MainActivity : Activity() {
             go(momentPage())
             return
         }
-        val next = Session(now, SystemClock.elapsedRealtime())
+        val minutes = if (timedSession) durationDraft.toLongOrNull() else null
+        if (timedSession && (minutes == null || minutes !in 1..10080)) {
+            notify(R.string.session_duration_invalid)
+            go(Page.SESSION_SETUP)
+            return
+        }
+        if (timedSession && !SessionTimer.canScheduleExact(this)) {
+            AlertDialog.Builder(this)
+                .setTitle(R.string.session_timer_access_title)
+                .setMessage(R.string.session_timer_access_message)
+                .setPositiveButton(R.string.session_timer_access_open) { _, _ ->
+                    if (!SessionTimer.openExactAlarmSettings(this)) notify(R.string.session_timer_access_unavailable)
+                }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+            return
+        }
+        val next = Session(now, SystemClock.elapsedRealtime(), minutes?.let { now.plusSeconds(it * 60) })
         try {
             store.startSession(next, selected + PHONE)
+            if (!SessionTimer.schedule(this, next)) {
+                store.endSession()
+                notify(R.string.session_timer_schedule_failed)
+                return
+            }
             localAccess.clear()
             settings = settings.copy(sessionApps = selected + PHONE)
             session = next
@@ -868,20 +1024,153 @@ class MainActivity : Activity() {
     }
 
     private fun sessionScreen(body: LinearLayout) {
-        val tiles = visibleShortcuts(true) + Tile(
-            getString(R.string.capture_short), { getDrawable(R.drawable.ic_thought) },
-            click = { openCapture(Page.SESSION) }
-        )
-        screens.session(body, tiles, onHome = { go(Page.LAUNCHER) }, onEnd = {
+        val stacked = resources.configuration.fontScale >= 1.4f || resources.configuration.screenWidthDp < 320
+        val heading = LinearLayout(this).apply {
+            orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            gravity = if (stacked) Gravity.END else Gravity.CENTER_VERTICAL
+        }
+        body.addView(heading, LinearLayout.LayoutParams(-1, -2))
+        val titleHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        heading.addView(titleHolder, if (stacked) LinearLayout.LayoutParams(-1, -2)
+            else LinearLayout.LayoutParams(0, -2, 1f))
+        ui.text(titleHolder, getString(R.string.your_time), 25, bold = true, heading = true)
+        val thoughtsButton = ui.newButton(getString(R.string.thoughts), ButtonStyle.LINK) { openThoughts() }
+        thoughtsButton.background = ui.ripple(ui.color(R.color.sage), 14)
+        thoughtsButton.textSize = 13f
+        val icon = getDrawable(R.drawable.ic_thought)
+        icon?.setBounds(0, 0, ui.dp(19), ui.dp(19))
+        thoughtsButton.setCompoundDrawables(null, icon, null, null)
+        heading.addView(thoughtsButton, LinearLayout.LayoutParams(-2, -2).apply {
+            if (stacked) topMargin = ui.dp(8) else marginStart = ui.dp(8)
+        })
+        ui.gap(body, 16)
+        val selectedApps = savedApps(true)
+        val entries = orderedApps(true).filter { it.key in selectedApps }
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(grid, LinearLayout.LayoutParams(-1, -2))
+        if (entries.isEmpty()) return
+        // Measure once after layout. Keep two columns for the usual selection,
+        // adding columns only when more rows would make cells too small.
+        grid.post {
+            if (!grid.isAttachedToWindow) return@post
+            val viewport = body.parent as? View ?: return@post
+            val available = (viewport.height - body.paddingBottom - grid.top).coerceAtLeast(0)
+            val textSp = if (entries.size > 8) 14f else 16f
+            val lineHeight = TextView(this).apply { textSize = textSp }.lineHeight
+            val minimumRow = maxOf(ui.dp(48), ui.dp(32 + 8 + 12) + lineHeight * 2)
+            val sizing = sessionGridLayout(entries.size, available, body.width, minimumRow,
+                ui.dp(72), ui.dp(32), ui.dp(72), lineHeight * 2 + ui.dp(20))
+            val (columns, rowHeight, iconSize) = sizing
+            entries.chunked(columns).forEach { rowEntries ->
+                val row = LinearLayout(this)
+                grid.addView(row, LinearLayout.LayoutParams(-1, -2))
+                repeat(columns) { index ->
+                    val entry = rowEntries.getOrNull(index)
+                    val cell = TextView(this).apply {
+                        gravity = Gravity.CENTER
+                        minHeight = rowHeight
+                        setPadding(ui.dp(4), ui.dp(6), ui.dp(4), ui.dp(6))
+                        textSize = textSp
+                        maxLines = 2
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setTextColor(ui.color(R.color.ink))
+                        if (entry != null) {
+                            background = ui.ripple(android.graphics.Color.TRANSPARENT, 16)
+                            text = entry.label
+                            contentDescription = entry.label
+                            val icon = device.icon(entry)?.mutate()
+                            icon?.setBounds(0, 0, iconSize, iconSize)
+                            setCompoundDrawablesRelative(null, icon, null, null)
+                            compoundDrawablePadding = ui.dp(8)
+                            setOnClickListener { openApp(entry.key) }
+                        }
+                    }
+                    row.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
+                }
+            }
+        }
+    }
+
+    private fun sessionMenu(anchor: View) {
+        PopupMenu(this, anchor).apply {
+            menu.add(getString(R.string.all_apps)).setOnMenuItemClickListener { go(Page.LAUNCHER); true }
+            menu.add(getString(R.string.end_session)).setOnMenuItemClickListener { confirmEndSession(); true }
+            show()
+        }
+    }
+
+    private fun confirmEndSession() {
+        val current = mode() as? Session ?: run { render(); return }
+        confirmingSessionKey = current.key
+        endSessionDialog = AlertDialog.Builder(this)
+            .setTitle(R.string.end_session_confirm_title)
+            .setMessage(R.string.end_session_confirm_message)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.end_session) { _, _ ->
+                if (mode()?.key == current.key) endSession() else render()
+            }
+            .setOnDismissListener {
+                endSessionDialog = null
+                confirmingSessionKey = null
+            }
+            .show()
+    }
+
+    private fun endSession() {
             try {
                 store.endSession()
+                SessionTimer.cancel(this)
                 localAccess.clear()
                 session = null
                 go(Page.DASHBOARD)
             } catch (_: SQLiteException) {
                 notify(R.string.write_failed)
             }
-        })
+    }
+
+    private fun sessionSetup(body: LinearLayout) {
+        ui.title(body, getString(R.string.start_session))
+        ui.caption(body, getString(R.string.session_duration_prompt))
+        ui.gap(body)
+        val choices = RadioGroup(this)
+        val noTimer = RadioButton(this).apply { text = getString(R.string.session_no_timer); id = View.generateViewId(); minHeight = ui.dp(48) }
+        val withTimer = RadioButton(this).apply { text = getString(R.string.session_set_timer); id = View.generateViewId(); minHeight = ui.dp(48) }
+        choices.addView(noTimer)
+        choices.addView(withTimer)
+        body.addView(choices)
+        val duration = EditText(this).apply {
+            hint = getString(R.string.session_minutes_hint)
+            contentDescription = getString(R.string.session_minutes_hint)
+            inputType = InputType.TYPE_CLASS_NUMBER
+            filters = arrayOf(InputFilter.LengthFilter(5))
+            setText(durationDraft)
+            visibility = if (timedSession) View.VISIBLE else View.GONE
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { durationDraft = s?.toString().orEmpty() }
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
+        }
+        body.addView(duration, LinearLayout.LayoutParams(-1, -2))
+        choices.check(if (timedSession) withTimer.id else noTimer.id)
+        choices.setOnCheckedChangeListener { _, checked ->
+            timedSession = checked == withTimer.id
+            duration.visibility = if (timedSession) View.VISIBLE else View.GONE
+        }
+        ui.gap(body)
+        ui.button(body, getString(R.string.session_choose_apps)) {
+            val minutes = durationDraft.toLongOrNull()
+            if (timedSession && (minutes == null || minutes !in 1..10080)) notify(R.string.session_duration_invalid)
+            else {
+                getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(duration.windowToken, 0)
+                go(Page.REVIEW)
+            }
+        }
+    }
+
+    private fun openThoughts() {
+        focusThoughtOnRender = true
+        go(Page.THOUGHTS)
     }
 
     private fun openCapture(origin: Page) {
@@ -890,11 +1179,10 @@ class MainActivity : Activity() {
     }
 
     private fun thoughts(body: LinearLayout) {
-        ui.title(body, getString(R.string.notes_title))
-        ui.caption(body, getString(R.string.notes_copy))
+        capture(body, includeHistory = true)
         ui.gap(body)
-        ui.button(body, getString(R.string.capture)) { openCapture(Page.THOUGHTS) }
-        ui.gap(body)
+        ui.text(body, getString(R.string.saved_thoughts), 18, bold = true, heading = true)
+        ui.gap(body, 8)
         val notes = try {
             store.thoughts()
         } catch (_: SQLiteException) {
@@ -917,9 +1205,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun capture(body: LinearLayout) {
-        ui.title(body, getString(R.string.capture_title))
-        ui.caption(body, getString(R.string.capture_copy))
+    private fun capture(body: LinearLayout, includeHistory: Boolean = false) {
+        ui.title(body, getString(if (includeHistory) R.string.notes_title else R.string.capture_title))
+        ui.caption(body, getString(if (includeHistory) R.string.notes_copy else R.string.capture_copy))
         ui.gap(body)
         val now = Instant.now()
         ui.caption(body, getString(R.string.date_and_time, formatDate(now), formatTime(now)))
@@ -935,14 +1223,63 @@ class MainActivity : Activity() {
             filters = arrayOf(InputFilter.LengthFilter(20_000))
             setTextColor(ui.color(R.color.ink))
             setHintTextColor(ui.color(R.color.muted))
-            background = ui.shape(android.graphics.Color.WHITE, 12, ui.color(R.color.selection_border))
+            background = if (includeHistory) null else
+                ui.shape(android.graphics.Color.WHITE, 12, ui.color(R.color.selection_border))
             setText(draft)
-            setSelection(text.length)
+            if (draftSelectionStart >= 0 && draftSelectionEnd >= 0) {
+                setSelection(draftSelectionStart.coerceAtMost(text.length), draftSelectionEnd.coerceAtMost(text.length))
+            } else setSelection(text.length)
         }
-        body.addView(field, LinearLayout.LayoutParams(-1, -2))
+        if (includeHistory) {
+            val editor = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = ui.shape(android.graphics.Color.WHITE, 12, ui.color(R.color.selection_border))
+            }
+            body.addView(editor, LinearLayout.LayoutParams(-1, -2))
+            field.maxHeight = ui.dp(240)
+            field.isVerticalScrollBarEnabled = true
+            editor.addView(field, LinearLayout.LayoutParams(-1, -2))
+            val microphoneRow = LinearLayout(this).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, ui.dp(8))
+            }
+            editor.addView(microphoneRow, LinearLayout.LayoutParams(-1, -2))
+            val microphone = ImageButton(this).apply {
+                setImageResource(R.drawable.ic_mic)
+                contentDescription = getString(R.string.voice_start_description)
+                background = ui.ripple(android.graphics.Color.TRANSPARENT, 24)
+                setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
+                scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+            }
+            microphoneRow.addView(microphone, LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)).apply {
+                gravity = Gravity.CENTER
+            })
+            val voiceStatus = ui.caption(body, "").apply { visibility = View.GONE }
+            dictation.attach(field, microphone, voiceStatus)
+        } else {
+            body.addView(field, LinearLayout.LayoutParams(-1, -2))
+        }
         captureField = field
+        if (includeHistory && focusThoughtOnRender) {
+            focusThoughtOnRender = false
+            field.requestFocus()
+            field.post {
+                if (page == Page.THOUGHTS && captureField === field && resumed) {
+                    getSystemService(InputMethodManager::class.java)?.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
+        }
         ui.gap(body, 12)
         val error = screens.error(body, "")
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (!s.isNullOrBlank() && error.text.toString() == getString(R.string.empty_thought)) {
+                    error.text = ""
+                }
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
         ui.button(body, getString(R.string.save_thought)) {
             val thought = field.text.toString().trim()
             if (thought.isEmpty()) {
@@ -954,7 +1291,9 @@ class MainActivity : Activity() {
                         ?.hideSoftInputFromWindow(field.windowToken, 0)
                     captureField = null
                     draft = ""
-                    go(captureOrigin)
+                    draftSelectionStart = -1
+                    draftSelectionEnd = -1
+                    go(if (includeHistory) Page.THOUGHTS else captureOrigin)
                 } catch (_: SQLiteException) {
                     error.setText(R.string.write_failed)
                 }
@@ -1001,6 +1340,14 @@ class MainActivity : Activity() {
         .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale))
 
     private fun notify(textId: Int) = Toast.makeText(this, textId, Toast.LENGTH_SHORT).show()
+
+    @Deprecated("The platform permission callback is used for microphone access")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == ThoughtDictation.REQUEST_MICROPHONE) {
+            dictation.onPermissionResult(grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
+        }
+    }
 
     companion object {
         private val dynamicPages = setOf(

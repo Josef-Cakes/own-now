@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="retired_alarm_title">Your previous OWN alarm</string>
+    <string name="retired_alarm_message">Your OWN alarm for %1$s was turned off by this update and will not ring. Please set it again in your phone’s Clock.</string>
+    <string name="retired_alarm_open">Open Clock</string>
+    <string name="retired_alarm_later">Remind me later</string>
+</resources>

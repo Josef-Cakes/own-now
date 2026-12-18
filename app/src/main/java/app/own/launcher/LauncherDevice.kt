@@ -21,6 +21,17 @@ const val PHONE = "@phone"
 private const val STRAVA = "com.strava"
 private const val GCASH = "com.globe.gcash.android"
 
+/** Only select explicitly supported, launchable packages; other banking apps are user-selected. */
+fun recommendedAppKeys(
+    installed: Set<String>, messages: String?, music: String?, camera: String?,
+    dialer: String?, focus: Boolean
+): Set<String> {
+    val defaults = linkedSetOf(PHONE)
+    listOfNotNull(messages, GCASH, music, camera, STRAVA.takeIf { focus })
+        .filterTo(defaults) { it in installed && it != dialer }
+    return defaults
+}
+
 data class LaunchableApp(val key: String, val label: String, val info: ResolveInfo? = null)
 
 class LauncherDevice(private val activity: Activity) {
@@ -73,10 +84,7 @@ class LauncherDevice(private val activity: Activity) {
         val messages = Telephony.Sms.getDefaultSmsPackage(activity)
         val music = systemApp(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC))
         val camera = systemApp(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
-        val defaults = linkedSetOf(PHONE)
-        listOfNotNull(messages, GCASH, music, camera, STRAVA.takeIf { focus })
-            .filterTo(defaults) { it in installed && it != dialerPackage() }
-        return defaults
+        return recommendedAppKeys(installed, messages, music, camera, dialerPackage(), focus)
     }
 
     fun icon(app: LaunchableApp): Drawable? =
