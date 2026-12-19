@@ -1,6 +1,9 @@
 package app.own.launcher
 
 import android.app.Activity
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageButton
@@ -11,8 +14,38 @@ import java.util.Locale
 class OwnScreens(private val activity: Activity, private val ui: OwnViews) {
     private fun text(id: Int) = activity.getString(id)
 
-    fun welcome(body: LinearLayout, onContinue: () -> Unit) =
-        intro(body, R.string.welcome, text(R.string.tagline), onContinue)
+    fun welcome(body: LinearLayout, playMotion: Boolean, onContinue: () -> Unit) {
+        val configuration = activity.resources.configuration
+        val sidePadding = ui.dp(4 + (configuration.screenWidthDp - 520).coerceAtLeast(0) / 2)
+        body.setPaddingRelative(sidePadding, body.paddingTop, sidePadding, body.paddingBottom)
+        val heroHeight = (configuration.screenHeightDp * 0.55f).toInt().coerceIn(230, 411)
+        body.addView(DawnHeroView(activity, playMotion), LinearLayout.LayoutParams(-1, ui.dp(heroHeight)))
+
+        ui.gap(body, 25)
+        ui.text(body, text(R.string.tagline), 40, heading = true).apply {
+            typeface = Typeface.SERIF
+            includeFontPadding = false
+        }
+        ui.gap(body, 8)
+        ui.text(body, text(R.string.welcome_description), 15, colorRes = R.color.welcome_caption).apply {
+            maxWidth = ui.dp(292)
+            layoutParams.width = -2
+        }
+
+        ui.gap(body, 24)
+        ui.flex(body)
+        ui.button(body, text(R.string.continue_action), action = onContinue).apply {
+            minHeight = ui.dp(56)
+            background = ui.ripple(ui.color(R.color.ink), 16)
+            setPaddingRelative(ui.dp(18), paddingTop, ui.dp(18), paddingBottom)
+            val arrowSize = ui.dp(20)
+            val spacer = ColorDrawable(Color.TRANSPARENT).apply { setBounds(0, 0, arrowSize, arrowSize) }
+            val arrow = activity.getDrawable(R.drawable.ic_welcome_forward)?.apply {
+                setBounds(0, 0, arrowSize, arrowSize)
+            }
+            setCompoundDrawablesRelative(spacer, null, arrow, null)
+        }
+    }
 
     fun onboardPrivacy(body: LinearLayout, onContinue: () -> Unit) =
         intro(body, R.string.privacy_title, text(R.string.privacy_summary), onContinue)
@@ -195,24 +228,23 @@ class OwnScreens(private val activity: Activity, private val ui: OwnViews) {
         }
     }
 
-    fun thought(body: LinearLayout, time: String, note: String, onDelete: () -> Unit) {
+    fun thought(body: LinearLayout, time: String, note: String, onOpen: (View) -> Unit) {
         val card = ui.panel(body)
-        val row = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
-        card.addView(row, LinearLayout.LayoutParams(-1, -2))
+        card.background = ui.ripple(ui.color(R.color.sage), 20)
+        card.contentDescription = activity.getString(R.string.open_thought_at, time)
+        card.isFocusable = true
+        card.setOnClickListener { onOpen(card) }
         val clock = TextView(activity).apply {
             text = time
             textSize = 13f
             setTextColor(ui.color(R.color.muted))
         }
-        row.addView(clock, LinearLayout.LayoutParams(0, -2, 1f))
-        val trash = ImageButton(activity).apply {
-            background = ui.ripple(android.graphics.Color.TRANSPARENT, 12)
-            setImageResource(R.drawable.ic_trash)
-            contentDescription = activity.getString(R.string.delete_thought_at, time)
-            setOnClickListener { onDelete() }
+        card.addView(clock, LinearLayout.LayoutParams(-1, -2))
+        ui.gap(card, 8)
+        ui.text(card, note).apply {
+            maxLines = 3
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        row.addView(trash, LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)))
-        ui.text(card, note)
         ui.gap(body, 10)
     }
 

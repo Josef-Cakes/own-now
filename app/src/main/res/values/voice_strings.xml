@@ -2,14 +2,21 @@
     <string name="voice_start">Speak</string>
     <string name="voice_start_description">Start voice input</string>
     <string name="voice_cancel">Cancel</string>
+    <string name="voice_finish">Finish voice input</string>
+    <string name="voice_processing_description">Processing voice input</string>
     <string name="voice_preparing">Preparing voice input. Tap the button to cancel.</string>
-    <string name="voice_listening">Listening on this device. Tap the button to cancel.</string>
+    <string name="voice_listening">Listening on this device. Tap the button to finish.</string>
     <string name="voice_processing">Processing speech on this device…</string>
     <string name="voice_cancelled">Voice input cancelled.</string>
     <string name="voice_inserted">Voice input added. Review and save your thought.</string>
     <string name="voice_unavailable">On-device voice input is unavailable here. You can still type.</string>
-    <string name="voice_permission_denied">Microphone access is off. Allow it in Android settings to use voice input, or continue typing.</string>
+    <string name="voice_permission_denied">Microphone access is off. Tap here to open app settings, or continue typing.</string>
     <string name="voice_language_unavailable">On-device voice input is unavailable for this language. You can still type.</string>
     <string name="voice_no_speech">No speech was recognized. Try again or type.</string>
     <string name="voice_error">Voice input could not start or finish. Try again or type.</string>
+    <string name="voice_busy">Voice input is busy. Wait a moment and try again, or type.</string>
+    <string name="voice_microphone_blocked">Microphone unavailable. Check the phone’s microphone access and try again, or type.</string>
+    <string name="voice_language_pending">The on-device language download is still pending. Finish it in your phone’s speech settings, or type.</string>
+    <string name="voice_language_download">This language needs an on-device speech download. Set it up in your phone’s speech settings, or type.</string>
+    <string name="voice_timeout">Voice input took too long. Try again or type.</string>
 </resources>

@@ -6,7 +6,7 @@
     <string name="settings_action">Settings and preferences</string>
     <string name="configure">Configure once. Use effortlessly.</string>
     <string name="tagline">Live intentionally.</string>
-    <string name="welcome">Welcome to OWN.</string>
+    <string name="welcome_description">A quieter home screen for the apps you need.</string>
     <string name="privacy_title">Your data is yours.</string>
     <string name="setup">Set up protection.</string>
     <string name="continue_action">Continue</string>
@@ -67,6 +67,9 @@
     <string name="review_copy">Your usual apps are already selected. Adjust only if needed.</string>
     <string name="focus_active">Intentional session active</string>
     <string name="end_session">End session</string>
+    <string name="open_thought_at">Open thought saved at %1$s</string>
+    <string name="thought_details">Saved thought</string>
+    <string name="close">Close</string>
     <string name="end_session_confirm_title">End session?</string>
     <string name="end_session_confirm_message">Your session will end and you’ll return to your Home screen.</string>
     <string name="session_morning">Morning Protection is active. Try again after it ends.</string>

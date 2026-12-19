@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.sqlite.SQLiteException
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -36,6 +38,7 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.RadioButton
 import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -96,6 +99,7 @@ class MainActivity : Activity() {
     private var timedSession = false
     private var durationDraft = ""
     private var beforeOnboarding = false
+    private var welcomeMotionShown = false
 
     private var settings = OwnSettings()
     private var session: Session? = null
@@ -111,9 +115,16 @@ class MainActivity : Activity() {
     private var backRegistered = false
     private var waitPaint: ((Long, Boolean) -> Unit)? = null
     private var lastModeKey: String? = null
+    private var mountedLauncher: GridView? = null
+    private var refreshMountedLauncher: ((Protection?) -> Unit)? = null
+    private val launcherDebug by lazy { applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 }
+    private var launcherAnchorKey: String? = null
+    private var launcherAnchorPosition = 0
+    private var launcherAnchorTop = 0
     private var offeredRetiredAlarm = false
     private var endSessionDialog: AlertDialog? = null
     private var confirmingSessionKey: String? = null
+    private var thoughtDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -215,6 +226,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        thoughtDialog?.dismiss()
         endSessionDialog?.dismiss()
         dictation.detach()
         store.close()
@@ -245,6 +257,7 @@ class MainActivity : Activity() {
         outState.putBoolean("timedSession", timedSession)
         outState.putString("durationDraft", durationDraft)
         outState.putBoolean("onboard", beforeOnboarding)
+        outState.putBoolean("welcomeMotionShown", welcomeMotionShown)
         dictation.saveState(outState)
         super.onSaveInstanceState(outState)
     }
@@ -271,6 +284,7 @@ class MainActivity : Activity() {
         timedSession = state?.getBoolean("timedSession") ?: false
         durationDraft = state?.getString("durationDraft").orEmpty()
         beforeOnboarding = state?.getBoolean("onboard") ?: false
+        welcomeMotionShown = state?.getBoolean("welcomeMotionShown") ?: false
         if (page == Page.SCHEDULE && state != null) {
             scheduleStart = state.getInt("scheduleStart")
             scheduleEnd = state.getInt("scheduleEnd")
@@ -332,6 +346,19 @@ class MainActivity : Activity() {
     private fun momentPage() = if (mode() is Session) Page.SESSION else Page.DASHBOARD
 
     private fun go(next: Page) {
+        if (page == Page.LAUNCHER && next != Page.LAUNCHER) {
+            mountedLauncher?.let { grid ->
+                val position = grid.firstVisiblePosition.coerceAtLeast(0)
+                launcherAnchorPosition = position
+                launcherAnchorKey = (grid.adapter?.getItem(position) as? LaunchableApp)?.key
+                launcherAnchorTop = grid.getChildAt(0)?.top ?: 0
+            }
+        } else if (next == Page.LAUNCHER && page !in setOf(Page.RESTRICTED, Page.WAIT)) {
+            launcherAnchorKey = null
+            launcherAnchorPosition = 0
+            launcherAnchorTop = 0
+        }
+        thoughtDialog?.dismiss()
         dictation.detach()
         captureField?.let {
             draft = it.text.toString()
@@ -385,12 +412,21 @@ class MainActivity : Activity() {
         back.background = ui.ripple(android.graphics.Color.TRANSPARENT, 14)
         back.setOnClickListener { goBack() }
         gear.visibility = if (page == Page.DASHBOARD || page == Page.SESSION) View.VISIBLE else View.GONE
+        val isWelcome = page == Page.WELCOME
+        findViewById<View>(R.id.root).setBackgroundColor(
+            getColor(if (isWelcome) R.color.welcome_background else R.color.background)
+        )
         val brand = findViewById<TextView>(R.id.brand)
         val brandIcon = if (page == Page.SESSION) null else getDrawable(R.drawable.own_logo)?.apply {
-            setBounds(0, 0, ui.dp(34), ui.dp(34))
+            val size = ui.dp(if (isWelcome) 32 else 34)
+            setBounds(0, 0, size, size)
         }
         brand.setCompoundDrawablesRelative(brandIcon, null, null, null)
-        brand.textSize = if (page == Page.SESSION) 18f else 24f
+        brand.textSize = when (page) {
+            Page.WELCOME -> 15f
+            Page.SESSION -> 18f
+            else -> 24f
+        }
         gear.setOnClickListener {
             if (page == Page.SESSION) sessionMenu(gear) else go(Page.SETTINGS)
         }
@@ -406,6 +442,15 @@ class MainActivity : Activity() {
             backRegistered = interceptBack
         }
 
+        if (page == Page.LAUNCHER && mountedLauncher?.isAttachedToWindow == true) {
+            if (launcherDebug) android.util.Log.d("OWNGrid", "refresh: reusing mounted grid")
+            refreshMountedLauncher?.invoke(current)
+            renderDashboardAction(current)
+            scheduleRefresh()
+            return
+        }
+        mountedLauncher = null
+        refreshMountedLauncher = null
         content.removeAllViews()
         if (page in setOf(Page.LAUNCHER, Page.ESSENTIALS, Page.REVIEW)) {
             renderGrid(current)
@@ -489,9 +534,12 @@ class MainActivity : Activity() {
 
     private fun renderPage(body: LinearLayout, active: Protection?) {
         when (page) {
-            Page.WELCOME -> screens.welcome(body) {
-                beforeOnboarding = true
-                go(Page.ONBOARD_PRIVACY)
+            Page.WELCOME -> {
+                screens.welcome(body, playMotion = !welcomeMotionShown) {
+                    beforeOnboarding = true
+                    go(Page.ONBOARD_PRIVACY)
+                }
+                welcomeMotionShown = true
             }
             Page.ONBOARD_PRIVACY -> screens.onboardPrivacy(body) { go(Page.PERMISSION) }
             Page.PERMISSION -> screens.permission(body, device.canRequestHome,
@@ -723,15 +771,15 @@ class MainActivity : Activity() {
         }
         val grid = layout.findViewById<GridView>(R.id.apps)
         grid.numColumns = ui.columns
-        val entries = if (launcher) orderedApps(false).sortedWith(
+        val entries = (if (launcher) orderedApps(false).sortedWith(
             compareBy<LaunchableApp> { it.key != PHONE }.thenBy {
                 it.label.lowercase(locale)
             }
-        ) else orderedApps(focus)
+        ) else orderedApps(focus)).toMutableList()
         val selected = if (launcher) mutableSetOf<String>()
             else selection ?: savedApps(focus).toMutableSet().also { selection = it }
-        val allowed = if (launcher && active != null) savedApps(active is Session) else emptySet()
-        val elapsed = SystemClock.elapsedRealtime()
+        var activeState = active
+        var allowed = if (launcher && active != null) savedApps(active is Session) else emptySet()
         visibleGrants.clear()
         if (launcher && active != null) {
             try {
@@ -747,25 +795,88 @@ class MainActivity : Activity() {
             override fun getItemId(position: Int) = position.toLong()
 
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val bindStart = if (launcher && launcherDebug) SystemClock.uptimeMillis() else 0L
                 val entry = getItem(position)
                 val view = convertView as? TextView ?: layoutInflater.inflate(
                     R.layout.app_tile, parent, false
                 ) as TextView
                 val detail = when {
                     !launcher && entry.key == PHONE -> getString(R.string.always_available)
-                    launcher && active != null && entry.key !in allowed &&
-                        visibleGrants[entry.key]?.permits(active, elapsed) != true ->
+                    launcher && activeState != null && entry.key !in allowed &&
+                        visibleGrants[entry.key]?.permits(activeState!!, SystemClock.elapsedRealtime()) != true ->
                             getString(R.string.locked)
                     else -> null
                 }
                 ui.bindTile(view, appTile(entry, selected = if (launcher) null else entry.key in selected,
                     detail = detail))
+                if (launcher && launcherDebug) {
+                    val elapsed = SystemClock.uptimeMillis() - bindStart
+                    if (elapsed >= 8) android.util.Log.d("OWNGrid", "slow bind ms=$elapsed key=${entry.key}")
+                }
                 return view
             }
 
             override fun isEnabled(position: Int) = launcher || entries[position].key != PHONE
         }
         grid.adapter = adapter
+        if (launcher) {
+            mountedLauncher = grid
+            if (launcherAnchorKey != null) {
+                val position = restoreLauncherAnchor(entries.map { it.key }, launcherAnchorKey, launcherAnchorPosition)
+                val top = launcherAnchorTop
+                grid.post { grid.setSelectionFromTop(position, top) }
+            }
+            if (launcherDebug) {
+                android.util.Log.d("OWNGrid", "attached entries=${entries.size}")
+                grid.setOnScrollListener(object : android.widget.AbsListView.OnScrollListener {
+                    override fun onScrollStateChanged(view: android.widget.AbsListView, state: Int) {
+                        val position = view.firstVisiblePosition
+                        val key = entries.getOrNull(position)?.key ?: "none"
+                        val top = view.getChildAt(0)?.top ?: 0
+                        android.util.Log.d("OWNGrid", "scroll state=$state key=$key top=$top")
+                    }
+                    override fun onScroll(view: android.widget.AbsListView, first: Int, visible: Int, total: Int) = Unit
+                })
+            }
+            var appSignature = apps.map { Triple(it.key, it.label, it.info?.activityInfo?.name) }
+            var locked = launcherLockedKeys(entries, activeState, allowed)
+            refreshMountedLauncher = { newActive ->
+                val signature = apps.map { Triple(it.key, it.label, it.info?.activityInfo?.name) }
+                val changedEntries = signature != appSignature
+                val anchorPosition = grid.firstVisiblePosition.coerceAtLeast(0)
+                val anchorKey = entries.getOrNull(anchorPosition)?.key
+                val anchorTop = grid.getChildAt(0)?.top ?: 0
+                if (changedEntries) {
+                    val updated = orderedApps(false).sortedWith(compareBy<LaunchableApp> { it.key != PHONE }
+                        .thenBy { it.label.lowercase(locale) })
+                    entries.clear()
+                    entries.addAll(updated)
+                    appSignature = signature
+                }
+                activeState = newActive
+                allowed = if (newActive != null) savedApps(newActive is Session) else emptySet()
+                visibleGrants.clear()
+                if (newActive != null) {
+                    try { visibleGrants.putAll(store.grants(newActive.key)) } catch (_: SQLiteException) { }
+                    visibleGrants.putAll(localAccess)
+                }
+                val nextLocked = launcherLockedKeys(entries, newActive, allowed)
+                if (changedEntries) {
+                    adapter.notifyDataSetChanged()
+                    val position = restoreLauncherAnchor(entries.map { it.key }, anchorKey, anchorPosition)
+                    grid.post { grid.setSelectionFromTop(position, anchorTop) }
+                } else if (locked != nextLocked) {
+                    val changedKeys = (locked - nextLocked) + (nextLocked - locked)
+                    for (index in 0 until grid.childCount) {
+                        val position = grid.firstVisiblePosition + index
+                        if (entries.getOrNull(position)?.key in changedKeys) {
+                            adapter.getView(position, grid.getChildAt(index), grid)
+                        }
+                    }
+                }
+                locked = nextLocked
+            }
+        }
         grid.setOnItemClickListener { _, _, position, _ ->
             val key = entries[position].key
             if (launcher) {
@@ -791,6 +902,14 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun launcherLockedKeys(entries: List<LaunchableApp>, active: Protection?, allowed: Set<String>): Set<String> {
+        if (active == null) return emptySet()
+        val elapsed = SystemClock.elapsedRealtime()
+        return entries.asSequence().map { it.key }.filter { key ->
+            key !in allowed && visibleGrants[key]?.permits(active, elapsed) != true
+        }.toSet()
     }
 
     private fun renderSettings(body: LinearLayout) {
@@ -1197,12 +1316,94 @@ class MainActivity : Activity() {
                 ui.caption(body, day)
                 ui.gap(body, 8)
             }
-            screens.thought(body, formatTime(note.created), note.body) {
+            screens.thought(body, formatTime(note.created), note.body, onOpen = { origin ->
+                showThoughtDetails(note.id, origin)
+            })
+            previousDate = day
+        }
+    }
+
+    private fun showThoughtDetails(id: Long, origin: View) {
+        val note = try { store.thought(id) } catch (_: SQLiteException) { null }
+        if (note == null) {
+            notify(R.string.read_thoughts_failed)
+            return
+        }
+        dictation.cancelForModal()
+        captureField?.let {
+            getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(it.windowToken, 0)
+            it.clearFocus()
+        }
+        val root = findViewById<View>(R.id.root)
+        val surface = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(ui.dp(20), ui.dp(18), ui.dp(20), ui.dp(20))
+            background = ui.shape(ui.color(R.color.background), 24)
+        }
+        lateinit var dialog: AlertDialog
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        surface.addView(header, LinearLayout.LayoutParams(-1, -2))
+        val title = TextView(this).apply {
+            text = getString(R.string.thought_details)
+            textSize = 26f
+            setTextColor(ui.color(R.color.ink))
+            typeface = android.graphics.Typeface.SERIF
+            isAccessibilityHeading = true
+        }
+        header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+        val trash = ImageButton(this).apply {
+            background = ui.ripple(ui.color(R.color.sage), 24)
+            setImageResource(R.drawable.ic_trash)
+            contentDescription = getString(R.string.delete_thought_at, formatTime(note.created))
+            setOnClickListener {
+                dialog.dismiss()
                 deleteId = note.id
                 go(Page.DELETE)
             }
-            previousDate = day
         }
+        header.addView(trash, LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)))
+        ui.gap(surface, 4)
+        ui.caption(surface, getString(R.string.date_and_time, formatDate(note.created), formatTime(note.created)))
+        ui.gap(surface, 16)
+        surface.addView(View(this).apply { setBackgroundColor(ui.color(R.color.divider)) },
+            LinearLayout.LayoutParams(-1, ui.dp(1)))
+        val maxNoteHeight = maxOf(ui.dp(100), ((content.height.takeIf { it > 0 }
+            ?: resources.displayMetrics.heightPixels) * 0.50f).toInt())
+        val scroll = object : ScrollView(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val mode = MeasureSpec.getMode(heightMeasureSpec)
+                val size = MeasureSpec.getSize(heightMeasureSpec)
+                val limit = if (mode == MeasureSpec.UNSPECIFIED) maxNoteHeight else minOf(size, maxNoteHeight)
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST))
+            }
+        }
+        val noteText = TextView(this).apply {
+            text = note.body
+            textSize = 17f
+            setTextColor(ui.color(R.color.ink))
+            setLineSpacing(ui.dp(3).toFloat(), 1f)
+            setPadding(0, ui.dp(18), 0, ui.dp(18))
+        }
+        scroll.addView(noteText, android.widget.FrameLayout.LayoutParams(-1, -2))
+        surface.addView(scroll, LinearLayout.LayoutParams(-1, -2))
+        ui.gap(surface, 4)
+        ui.button(surface, getString(R.string.close), ButtonStyle.SECONDARY) { dialog.dismiss() }
+        dialog = AlertDialog.Builder(this)
+            .setView(surface)
+            .create()
+        dialog.setOnDismissListener {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) root.setRenderEffect(null)
+            thoughtDialog = null
+            if (origin.isAttachedToWindow) origin.requestFocus()
+        }
+        thoughtDialog = dialog
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && root.isHardwareAccelerated) {
+            val radius = ui.dp(8).toFloat()
+            root.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
+        }
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        dialog.window?.setDimAmount(0.20f)
     }
 
     private fun capture(body: LinearLayout, includeHistory: Boolean = false) {
