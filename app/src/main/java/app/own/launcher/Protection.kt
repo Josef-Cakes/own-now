@@ -69,8 +69,26 @@ data class MorningWindow(val start: Instant, val end: Instant) : Protection {
     override val key = "morning:${start.toEpochMilli()}:${end.toEpochMilli()}"
 }
 
-data class Session(val started: Instant, val elapsedStart: Long, val expiresAt: Instant? = null) : Protection {
+data class Session(
+    val started: Instant, val elapsedStart: Long, val expiresAt: Instant? = null,
+    val baselineApps: Set<String> = setOf(PHONE), val shortcutApps: Set<String> = baselineApps
+) : Protection {
     override val key = "session:$elapsedStart"
+    // Long-press Add is an explicit, session-scoped approval. Phone stays available.
+    val directApps: Set<String> get() = shortcutApps + PHONE
+}
+
+fun sessionAppSnapshot(saved: Set<String>?, baseline: Set<String>?, shortcuts: Set<String>?): Pair<Set<String>, Set<String>> {
+    val approved = (baseline ?: saved ?: emptySet()) + PHONE
+    return approved to ((shortcuts ?: approved) + PHONE)
+}
+
+fun elapsedSessionMinutes(session: Session, elapsed: Long): Long =
+    ((elapsed - session.elapsedStart).coerceAtLeast(0L)) / MINUTE_MS
+
+fun remainingSessionMinutes(session: Session, now: Instant): Long? = session.expiresAt?.let {
+    val remaining = (it.toEpochMilli() - now.toEpochMilli()).coerceAtLeast(0L)
+    if (remaining == 0L) 0L else 1L + (remaining - 1L) / MINUTE_MS
 }
 
 fun protectionAt(
@@ -91,7 +109,8 @@ fun protectionAt(
 data class AppAccess(
     val period: String,
     val readyAt: Long? = null,
-    val grantUntil: Long? = null
+    val grantUntil: Long? = null,
+    val durationMinutes: Int? = null
 ) {
     fun permits(mode: Protection, elapsed: Long) =
         period == mode.key && grantUntil != null && elapsed < grantUntil
@@ -102,9 +121,15 @@ data class AppAccess(
         urgent || waitingUntil(mode)?.let { elapsed >= it } == true
 }
 
-fun grantDeadline(mode: Protection, now: Instant, elapsed: Long): Long {
-    val remaining = (mode as? MorningWindow)?.let {
-        (it.end.toEpochMilli() - now.toEpochMilli()).coerceIn(0L, GRANT_MS)
-    } ?: GRANT_MS
+fun grantDeadline(mode: Protection, now: Instant, elapsed: Long, minutes: Int = 5): Long {
+    require(minutes in 1..60)
+    val duration = minutes * MINUTE_MS
+    val end = when (mode) {
+        is MorningWindow -> mode.end
+        is Session -> mode.expiresAt
+    }
+    val remaining = end?.let {
+        (it.toEpochMilli() - now.toEpochMilli()).coerceIn(0L, duration)
+    } ?: duration
     return elapsed + remaining
 }

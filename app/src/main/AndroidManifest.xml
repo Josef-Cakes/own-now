@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <queries>
         <intent>
             <action android:name="android.speech.RecognitionService" />
@@ -33,6 +35,7 @@
         android:theme="@style/Theme.Own">
         <activity android:name=".NotificationSetupActivity" android:exported="false" />
         <receiver android:name=".SessionExpiryReceiver" android:exported="false" />
+        <receiver android:name=".AccessExpiryReceiver" android:exported="false" />
         <receiver android:name=".RetiredAlarmUpgradeReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

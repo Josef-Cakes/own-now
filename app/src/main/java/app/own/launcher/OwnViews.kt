@@ -104,6 +104,32 @@ class OwnViews(private val activity: Activity) {
             setTextColor(label)
         }
 
+    // Large fonts and narrow screens stack the action below the heading, never over it.
+    fun headingWithAction(parent: LinearLayout, action: View, content: (LinearLayout) -> Unit) {
+        val configuration = activity.resources.configuration
+        val stack = configuration.screenWidthDp < 360 || configuration.fontScale >= 1.4f
+        val row = LinearLayout(activity).apply {
+            orientation = if (stack) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            gravity = if (stack) Gravity.START else Gravity.CENTER_VERTICAL
+        }
+        parent.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val heading = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        row.addView(heading, if (stack) {
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        } else {
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+        })
+        content(heading)
+        row.addView(action, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+            if (stack) {
+                gravity = Gravity.END
+                topMargin = dp(6)
+            } else {
+                marginStart = dp(10)
+            }
+        })
+    }
+
     fun iconImage(parent: LinearLayout, drawable: Int, height: Int, fullWidth: Boolean = true) {
         val image = ImageView(activity).apply {
             setImageResource(drawable)
@@ -125,22 +151,27 @@ class OwnViews(private val activity: Activity) {
     fun tileView(parent: LinearLayout): TextView =
         activity.layoutInflater.inflate(R.layout.app_tile, parent, false) as TextView
 
-    fun bindTile(view: TextView, tile: Tile) {
+    fun bindTile(view: TextView, tile: Tile, loadIcon: Boolean = true) {
         val isSelected = tile.selected == true
-        val icon = tile.icon()?.mutate()
-        icon?.setBounds(0, 0, dp(30), dp(30))
-        view.setCompoundDrawablesRelative(null, icon, null, null)
+        if (loadIcon) {
+            val icon = tile.icon()?.mutate()
+            icon?.setBounds(0, 0, dp(30), dp(30))
+            view.setCompoundDrawablesRelative(null, icon, null, null)
+        }
         val mark = if (isSelected && tile.detail == null) "✓" else tile.detail
         view.text = if (mark == null) tile.label else "${tile.label}\n$mark"
         val spoken = tile.detail ?: tile.selected?.let {
             activity.getString(if (it) R.string.selected else R.string.not_selected)
         }
         view.contentDescription = spoken?.let { "${tile.label}, $it" } ?: tile.label
+        // A recycled cell needs a new background only if its selection state changes.
+        if (view.background == null || view.isSelected != isSelected) {
+            view.background = ripple(
+                color(if (isSelected) R.color.selected_tile else R.color.tile), 16,
+                if (isSelected) color(R.color.selection_border) else null
+            )
+        }
         view.isSelected = isSelected
-        view.background = ripple(
-            color(if (isSelected) R.color.selected_tile else R.color.tile), 16,
-            if (isSelected) color(R.color.selection_border) else null
-        )
         view.setOnClickListener(tile.click?.let { click -> View.OnClickListener { click() } })
         view.isClickable = tile.click != null
         view.isFocusable = tile.click != null

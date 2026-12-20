@@ -23,12 +23,14 @@ class SourceContract(unittest.TestCase):
         self.assertEqual({
             "android.permission.RECORD_AUDIO",
             "android.permission.SCHEDULE_EXACT_ALARM",
+            "android.permission.POST_NOTIFICATIONS",
+            "android.permission.SYSTEM_ALERT_WINDOW",
         }, {item.get(ANDROID + "name") for item in manifest if item.tag.startswith("uses-permission")})
         app = manifest.find("application")
         self.assertIsNotNone(app)
         self.assertFalse(app.findall("provider"))
         self.assertEqual([], app.findall("service"))
-        self.assertEqual({".RetiredAlarmUpgradeReceiver", ".SessionExpiryReceiver"},
+        self.assertEqual({".RetiredAlarmUpgradeReceiver", ".SessionExpiryReceiver", ".AccessExpiryReceiver"},
                          {item.get(ANDROID + "name") for item in app.findall("receiver")})
         for kind in ("receiver", "service"):
             self.assertTrue(all(item.get(ANDROID + "exported") == "false" for item in app.findall(kind)))
@@ -78,11 +80,13 @@ class SourceContract(unittest.TestCase):
             references.update(re.findall(r"@([a-z_]+)/([.\w]+)", source))
             resources.update(("id", name) for name in re.findall(r"@\+id/(\w+)", source))
             if file.parent.name == "values":
-                resources.update((node.tag, node.get("name")) for node in root if node.get("name"))
+                resources.update((node.tag, node.get("name").replace(".", "_") if node.tag == "style" else node.get("name")) for node in root if node.get("name"))
             elif file.parent.parent.name == "res":
                 resources.add((file.parent.name, file.stem))
         for file in MAIN.rglob("*.kt"):
             references.update(re.findall(r"\bR\.([a-z_]+)\.(\w+)", file.read_text(encoding="utf-8")))
+        references = {(kind, name.replace(".", "_") if kind == "style" else name)
+                      for kind, name in references}
         self.assertEqual(set(), references - resources)
 
     def test_gradle_wrapper_integrity(self):
@@ -107,6 +111,7 @@ class SqlContract(unittest.TestCase):
         self.db = database
         self.store = (MAIN / f"java/{APP_ID.replace('.', '/')}/OwnStore.kt").read_text()
         queries = re.findall(r'db\.execSQL\(\s*((?:"[^"]*"\s*\+\s*)*"[^"]*")\s*\)', self.store)
+        queries = [query for query in queries if query.startswith('"CREATE TABLE')]
         self.assertEqual(3, len(queries))
         for query in queries:
             database.execute("".join(re.findall(r'"([^"]*)"', query)))
@@ -121,13 +126,32 @@ class SqlContract(unittest.TestCase):
         self.assertEqual(["Newest", "First"], [row[1] for row in self.db.execute(sql)])
 
     def test_grants_query_filters_period_and_pending_waits(self):
-        self.db.executemany("INSERT INTO access VALUES (?,?,?,?)", [
+        self.db.executemany("INSERT INTO access (app,period,ready,expiry) VALUES (?,?,?,?)", [
             ("app.one", "morning:one", None, 500),
             ("app.two", "morning:one", 400, None),
             ("app.three", "morning:old", None, 450),
         ])
         sql = re.search(r'"(SELECT app,expiry FROM access [^"]+)"', self.store).group(1)
         self.assertEqual([("app.one", 500)], self.db.execute(sql, ("morning:one",)).fetchall())
+
+    def test_access_migration_preserves_existing_grant(self):
+        old = sqlite3.connect(":memory:")
+        self.addCleanup(old.close)
+        old.execute("CREATE TABLE access (app TEXT PRIMARY KEY, period TEXT NOT NULL, ready INTEGER, expiry INTEGER)")
+        old.execute("INSERT INTO access VALUES ('example', 'session:1', NULL, 123)")
+        migration = re.search(r'db\.execSQL\("(ALTER TABLE access ADD COLUMN [^"]+)"\)', self.store).group(1)
+        old.execute(migration)
+        self.assertEqual(("example", "session:1", None, 123, None), old.execute("SELECT * FROM access").fetchone())
+
+    def test_extension_changes_only_the_matching_expired_grant(self):
+        self.db.execute("INSERT INTO access (app,period,expiry,duration_minutes) VALUES ('example','session:1',100,5)")
+        condition = re.search(r'"(app=\? AND period=\? AND expiry=\? AND expiry<=\? AND duration_minutes BETWEEN 1 AND 60)"', self.store).group(1)
+        sql = "UPDATE access SET expiry=? WHERE " + condition
+        self.assertEqual(0, self.db.execute(sql, (400, "example", "session:1", 100, 99)).rowcount)
+        self.assertEqual(0, self.db.execute(sql, (400, "example", "session:old", 100, 100)).rowcount)
+        self.assertEqual(1, self.db.execute(sql, (400, "example", "session:1", 100, 100)).rowcount)
+        self.assertEqual(0, self.db.execute(sql, (500, "example", "session:1", 100, 500)).rowcount)
+        self.assertEqual((400, 5), self.db.execute("SELECT expiry,duration_minutes FROM access").fetchone())
 
 
 if __name__ == "__main__":

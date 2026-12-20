@@ -107,5 +107,17 @@ class ProtectionTest {
         assertEquals(4000L, grantDeadline(window, window.end, 4000L))
     }
 
+    @Test fun chosenGrantDurationAndSessionEndAreRespected() {
+        val now = at("2026-12-16T02:00:00Z")
+        val session = Session(now, 1000L)
+        assertEquals(601000L, grantDeadline(session, now, 1000L, minutes = 10))
+        val timed = session.copy(expiresAt = now.plusSeconds(90))
+        assertEquals(91000L, grantDeadline(timed, now, 1000L, minutes = 10))
+        assertEquals(61000L, grantDeadline(timed, now, 1000L, minutes = 1))
+        val grant = AppAccess(session.key, grantUntil = grantDeadline(session, now, 1000L, 1))
+        assertTrue(grant.permits(session, 60999L))
+        assertFalse(grant.permits(session, 61000L))
+    }
+
     private fun at(value: String) = Instant.parse(value)
 }
