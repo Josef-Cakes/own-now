@@ -59,6 +59,14 @@ class LauncherDevice(private val activity: Activity) {
             open(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) ||
             open(Intent(Settings.ACTION_SETTINGS))
 
+    @Suppress("DEPRECATION")
+    fun activeHomeLabel(): String? = try {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        manager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)?.let {
+            if (it.activityInfo.packageName == "android") null else it.loadLabel(manager)?.toString()
+        }
+    } catch (_: RuntimeException) { null }
+
     fun openDialer(): Boolean = open(Intent(Intent.ACTION_DIAL))
 
     fun openAlarms(): Boolean = open(Intent(AlarmClock.ACTION_SHOW_ALARMS))

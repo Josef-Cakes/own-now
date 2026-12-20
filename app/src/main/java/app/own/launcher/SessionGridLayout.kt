@@ -1,5 +1,8 @@
 package app.own.launcher
 
+/** Keep page boundaries stable even when the last page has fewer than six apps. */
+internal fun <T> sessionAppPages(apps: List<T>): List<List<T>> = apps.chunked(6).ifEmpty { listOf(emptyList()) }
+
 /** Pixel measurements for a session grid; oversized selections may scroll. */
 data class SessionGridLayout(val columns: Int, val rowHeight: Int, val iconSize: Int)
 

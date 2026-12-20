@@ -88,52 +88,36 @@ class OwnScreens(private val activity: Activity, private val ui: OwnViews) {
     fun dashboard(
         body: LinearLayout,
         date: String,
-        morning: Boolean,
-        status: String,
+        greeting: String,
         shortcuts: List<Tile>,
-        onThoughts: () -> Unit,
+        thoughts: View,
         onHome: () -> Unit
     ) {
         val banner = ui.panel(body)
-        ui.caption(banner, date)
-        ui.gap(banner, 6)
-        val stacked = activity.resources.configuration.fontScale >= 1.4f
-        val greeting = LinearLayout(activity).apply {
-            orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        ui.headingWithAction(banner, thoughts) { heading ->
+            ui.caption(heading, date)
+            ui.gap(heading, 6)
+            ui.text(heading, text(R.string.your_time), 28, heading = true).typeface = Typeface.SERIF
+            ui.gap(heading, 6)
+            ui.caption(heading, greeting)
         }
-        banner.addView(greeting, LinearLayout.LayoutParams(-1, -2))
-        val heading = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        greeting.addView(heading, if (stacked) LinearLayout.LayoutParams(-1, -2)
-            else LinearLayout.LayoutParams(0, -2, 1f))
-        ui.text(heading, text(if (morning) R.string.good_morning else R.string.your_time),
-            25, bold = true, heading = true)
-        ui.caption(heading, text(R.string.tagline))
-        val thoughts = ui.newButton(text(R.string.thoughts), ButtonStyle.LINK, onThoughts)
-        thoughts.background = ui.ripple(ui.color(R.color.background), 14)
-        thoughts.textSize = 13f
-        val icon = activity.getDrawable(R.drawable.ic_thought)
-        icon?.setBounds(0, 0, ui.dp(19), ui.dp(19))
-        thoughts.setCompoundDrawables(null, icon, null, null)
-        greeting.addView(thoughts, LinearLayout.LayoutParams(-2, -2).apply {
-            if (stacked) topMargin = ui.dp(8) else marginStart = ui.dp(8)
-        })
         ui.gap(body)
-        val protection = ui.text(body, text(R.string.protection), 16, bold = true)
-        ui.leadingIcon(protection, R.drawable.ic_shield)
-        ui.caption(body, status)
-        ui.gap(body)
-        val appsHeader = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
-        body.addView(appsHeader, LinearLayout.LayoutParams(-1, -2))
-        TextView(activity).apply {
-            text = this@OwnScreens.text(R.string.essentials_label)
-            textSize = 13f
-            setTextColor(ui.color(R.color.muted))
-            appsHeader.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+        val header = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
+        body.addView(header, LinearLayout.LayoutParams(-1, -2))
+        header.addView(TextView(activity).apply {
+            text = this@OwnScreens.text(R.string.allowed_apps)
+            textSize = 16f
+            setTextColor(ui.color(R.color.ink))
+            setTypeface(typeface, Typeface.BOLD)
+            isAccessibilityHeading = true
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(ui.newButton(text(R.string.all_apps), ButtonStyle.LINK, onHome))
+        ui.gap(body, 8)
+        if (shortcuts.isEmpty()) {
+            ui.caption(body, text(R.string.no_allowed_apps))
+        } else {
+            ui.tiles(body, shortcuts)
         }
-        appsHeader.addView(ui.newButton(text(R.string.all_apps), ButtonStyle.LINK, onHome),
-            LinearLayout.LayoutParams(-2, -2))
-        ui.tiles(body, shortcuts)
     }
 
     fun setting(

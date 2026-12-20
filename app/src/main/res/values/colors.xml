@@ -10,6 +10,9 @@
     <color name="selected_tile">#DCE7D7</color>
     <color name="selection_border">#739171</color>
     <color name="danger">#9A392F</color>
+    <color name="end_session_surface">#FBF9EE</color>
+    <color name="end_session_continue">#E5E9D6</color>
+    <color name="end_session_exit">#F4E5DF</color>
     <color name="welcome_background">#F5F1E6</color>
     <color name="welcome_sky">#F0E1BA</color>
     <color name="welcome_caption">#4E5E50</color>

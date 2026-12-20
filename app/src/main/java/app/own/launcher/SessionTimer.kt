@@ -80,8 +80,11 @@ object SessionTimer {
             val session = store.session() ?: return
             val expiry = session.expiresAt ?: return
             if (Instant.now() >= expiry) {
-                store.endSession()
-                cancel(context)
+                val reminderApps = store.grants(session.key).keys.toList()
+                if (store.endSession(session.key)) {
+                    AccessExpiry.clearReminders(context, reminderApps)
+                    cancel(context)
+                }
             } else {
                 // A stale callback or clock change must not end a newer session.
                 schedule(context, session)
